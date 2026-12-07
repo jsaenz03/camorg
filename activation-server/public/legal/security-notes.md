@@ -2,7 +2,7 @@
 
 Plain-language notes for practice IT reviewers on how the phone (companion)
 link works, what protects it, and what it deliberately does not do. Current
-as of Camog 0.13.4.
+as of Camog 0.15.3.
 
 ## What the link is
 
@@ -13,6 +13,13 @@ pairing URL — `http://<address>:<port>/t/<code>/` — scanned from a QR shown
 in the app. The app opens no router ports, installs no VPN software, and
 contacts no external service: if the phone can reach the computer's address,
 the link works; otherwise it does not.
+
+Beyond tethered capture — photographs snapped with the phone's camera flow
+straight into the normal capture pipeline — the phone is a companion viewer:
+while the signed-in clinician has library sharing switched on, it can browse
+that clinician's access-filtered library, view photographs, mark one
+reviewed (which counts as the patient's review, exactly like the desktop
+dialog) and prepare a case report.
 
 ## Access control
 
@@ -56,9 +63,12 @@ the link works; otherwise it does not.
   with the source address only — never the requested URL or cookie value,
   either of which could contain a guessed or leaked secret fragment.
 - **Least data.** The phone only ever sees the access-filtered patient and
-  photo list the signed-in clinician can already see, and photo bytes are
-  served from an explicit filename whitelist — the listener itself has no
-  database access. Requests made without the clinician's knowledge cannot
+  photo list the signed-in clinician can already see — the viewer shows it
+  only while the clinician has library sharing switched on — and photo bytes
+  are served from an explicit filename whitelist. Marking a photo reviewed
+  or preparing a case report from the phone goes through the same
+  access-filtered pipeline as the desktop dialogs. The listener itself has
+  no database access. Requests made without the clinician's knowledge cannot
   exceed that surface.
 - **Idle close.** A link with no phone traffic for 30 minutes ends itself
   (which also ends every phone's pairing for that link).

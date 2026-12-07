@@ -212,7 +212,7 @@ const LICENCE_EMAIL_TEMPLATE = `<!doctype html>
             </tr>
             <tr>
               <td style="padding:22px 36px 0;">
-                <p style="margin:0;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.6;color:#1a1d20;">To activate, open {{app}} and paste the key when prompted. Activation needs a one-time internet connection; after that {{app}} runs fully offline for the licence term. Line breaks from email wrapping are fine.</p>
+                <p style="margin:0;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.6;color:#1a1d20;">To activate, open {{app}} and paste the key when prompted. Activation needs a one-time internet connection; after that {{app}} never needs the internet to work — when it is online it quietly re-checks the licence at most once a day, carrying only the licence key and a device ID (never patient information). Line breaks from email wrapping are fine.</p>
                 <p style="margin:10px 0 28px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;font-size:14px;line-height:1.6;color:#1a1d20;">Questions? Just reply to this email.</p>
               </td>
             </tr>
@@ -261,8 +261,10 @@ Valid until: ${expiry}
 
 To activate: open Camog, choose Activate (or Settings → Licence), and paste
 the key above. Activation needs a one-time internet connection; after that
-Camog runs fully offline for the licence term. Line breaks from email
-wrapping are fine.
+Camog never needs the internet to work — when it is online it quietly
+re-checks the licence at most once a day, carrying only the licence key and
+a device ID (never patient information). Line breaks from email wrapping are
+fine.
 
 Keep this email for your records. To renew, buy again before the expiry date
 and activate the new key. Questions? Just reply to this email.
