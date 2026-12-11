@@ -24,6 +24,7 @@ import { BodyMapPicker } from '@/components/patient/body-map-picker';
 import { DobInput } from '@/components/patient/dob-input';
 import { ClinicalNotesField } from '@/components/photo/clinical-notes-field';
 import { SubpartInput } from '@/components/photo/subpart-suggestions';
+import { HintTooltip } from '@/components/photo/hint-tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -243,7 +244,15 @@ export function PhotoMetadataForm({
           name="patientDob"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Date of birth</FormLabel>
+              <div className="flex items-center gap-1">
+                <FormLabel>Date of birth</FormLabel>
+                {!patientLocked && (
+                  <HintTooltip label="date of birth">
+                    Optional — type it (e.g. 4/2/85) or use the calendar.
+                    Enables search by date of birth.
+                  </HintTooltip>
+                )}
+              </div>
               <FormControl>
                 <DobInput
                   value={field.value}
@@ -252,11 +261,6 @@ export function PhotoMetadataForm({
                   disabled={isSubmitting || patientLocked}
                 />
               </FormControl>
-              {!patientLocked && (
-                <FormDescription>
-                  Optional — type it (e.g. 4/2/85) or use the calendar. Enables search by date of birth.
-                </FormDescription>
-              )}
               <FormMessage />
             </FormItem>
           )}
@@ -268,7 +272,16 @@ export function PhotoMetadataForm({
           name="patientEmail"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email (optional)</FormLabel>
+              <div className="flex items-center gap-1">
+                <FormLabel>Email (optional)</FormLabel>
+                {!patientLocked && (
+                  <HintTooltip label="patient email">
+                    Saved on the patient record and used to prefill the
+                    recipient when you email a report draft. Leave blank for
+                    none.
+                  </HintTooltip>
+                )}
+              </div>
               <FormControl>
                 <Input
                   type="email"
@@ -278,12 +291,6 @@ export function PhotoMetadataForm({
                   disabled={isSubmitting || patientLocked}
                 />
               </FormControl>
-              {!patientLocked && (
-                <FormDescription>
-                  Saved on the patient record and used to prefill the recipient
-                  when you email a report draft. Leave blank for none.
-                </FormDescription>
-              )}
               <FormMessage />
             </FormItem>
           )}
@@ -295,7 +302,13 @@ export function PhotoMetadataForm({
           name="bodyPart"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Body part</FormLabel>
+              <div className="flex items-center gap-1">
+                <FormLabel>Body part</FormLabel>
+                <HintTooltip label="body part">
+                  Optional — a photo saved without one takes the body part of
+                  the photo it is linked into a series with.
+                </HintTooltip>
+              </div>
               <div className="flex gap-2">
                 <Select
                   onValueChange={(v) => {
@@ -338,10 +351,6 @@ export function PhotoMetadataForm({
                   disabled={isSubmitting}
                 />
               </div>
-              <FormDescription>
-                Optional — a photo saved without one takes the body part of the
-                photo it is linked into a series with.
-              </FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -356,7 +365,12 @@ export function PhotoMetadataForm({
           name="subpart"
           render={({ field }) => (
             <FormItem>
-              <FormLabel htmlFor="capture-subpart">Subpart</FormLabel>
+              <div className="flex items-center gap-1">
+                <FormLabel htmlFor="capture-subpart">Subpart</FormLabel>
+                <HintTooltip label="subpart">
+                  Specify the anatomical detail or region within the body part
+                </HintTooltip>
+              </div>
               <SubpartInput
                 id="capture-subpart"
                 bodyPart={bodyPartValue ?? null}
@@ -365,9 +379,6 @@ export function PhotoMetadataForm({
                 disabled={isSubmitting}
                 enabled={clinician?.preferences.showSubpartSuggestions ?? true}
               />
-              <FormDescription>
-                Specify the anatomical detail or region within the body part
-              </FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -398,7 +409,12 @@ export function PhotoMetadataForm({
           name="capturedAt"
           render={({ field }) => (
             <FormItem className="flex flex-col">
-              <FormLabel>Capture date</FormLabel>
+              <div className="flex items-center gap-1">
+                <FormLabel>Capture date</FormLabel>
+                <HintTooltip label="capture date">
+                  Back-date this photo, e.g. when importing an older capture.
+                </HintTooltip>
+              </div>
               <Popover
                 open={datePickerOpen}
                 onOpenChange={(open) => {
@@ -445,9 +461,6 @@ export function PhotoMetadataForm({
                   />
                 </PopoverContent>
               </Popover>
-              <FormDescription>
-                Back-date this photo, e.g. when importing an older capture.
-              </FormDescription>
               <FormMessage />
             </FormItem>
           )}

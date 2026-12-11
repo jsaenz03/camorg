@@ -24,6 +24,7 @@ import { photoService } from '@/lib/services/photo-service';
 import { auditService } from '@/lib/services/audit-service';
 import { usePatients } from '@/lib/hooks/use-patients';
 import { AddPatientDialog } from '@/components/patient/add-patient-dialog';
+import { HintTooltip } from '@/components/photo/hint-tooltip';
 import { BODY_PARTS, BodyPartLabels } from '@/types/body-part';
 import type { BodyPart } from '@/types/body-part';
 import { LicenceReadOnlyError } from '@/lib/validators/errors';
@@ -343,7 +344,15 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Body part</label>
+                <div className="flex items-center gap-1">
+                  <label className="text-xs font-medium text-muted-foreground">Body part</label>
+                  <HintTooltip label="import body part">
+                    Optional — when set, it applies to every imported photo.
+                    Photos without one read as Unspecified until you tag them,
+                    or link them into a series and they take the other
+                    photo&rsquo;s location.
+                  </HintTooltip>
+                </div>
                 <Select
                   value={bodyPart}
                   onValueChange={(v) => setBodyPart(v as BodyPart)}
@@ -361,11 +370,6 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
                 </Select>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Optional — when set, it applies to every imported photo. Photos
-              without one read as Unspecified until you tag them, or link them
-              into a series and they take the other photo&rsquo;s location.
-            </p>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">

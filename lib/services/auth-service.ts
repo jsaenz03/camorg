@@ -112,6 +112,7 @@ function parsePreferences(json: string): Clinician['preferences'] {
           ? parsed.navLayout
           : 'left',
       uiScale: sanitiseUiScale(parsed.uiScale),
+      patientsView: parsed.patientsView === 'table' ? 'table' : 'grid',
       dashboardWidgets: Array.isArray(parsed.dashboardWidgets)
         ? parsed.dashboardWidgets.filter((w): w is string => typeof w === 'string')
         : null,
@@ -126,6 +127,7 @@ function parsePreferences(json: string): Clinician['preferences'] {
       autoLogoutTimeoutMs: null,
       navLayout: 'left',
       uiScale: 100,
+      patientsView: 'grid',
       dashboardWidgets: null,
     };
   }

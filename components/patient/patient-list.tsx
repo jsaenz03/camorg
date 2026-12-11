@@ -9,6 +9,7 @@
 
 import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { LayoutGrid, Table as TableIcon, AlertCircle, Users, SearchX } from 'lucide-react';
 import type { Patient } from '@/types/patient';
 import { PatientCard } from './patient-card';
@@ -17,6 +18,8 @@ import { EmptyState } from '@/components/empty-state';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/lib/auth/auth-context';
+import { authService } from '@/lib/services/auth-service';
 import type { DueReviewCounts } from './photo-review-due-badge';
 
 interface PatientListProps {
@@ -30,8 +33,22 @@ interface PatientListProps {
 
 export function PatientList({ patients, isLoading, error, onSearch, dueByPatient }: PatientListProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [view, setView] = useState<'grid' | 'table'>('grid');
   const router = useRouter();
+  const { clinician, refresh } = useAuth();
+
+  // The grid/table choice is a per-clinician preference (like navLayout):
+  // it survives navigating away and app restarts. The Tabs control reads the
+  // persisted value, so a failed save simply leaves the toggle where it was.
+  const view = clinician?.preferences.patientsView ?? 'grid';
+  const handleViewChange = useCallback(
+    (v: string) => {
+      authService
+        .updatePreferences({ patientsView: v as 'grid' | 'table' })
+        .then(() => refresh())
+        .catch((err) => toast.error(err instanceof Error ? err.message : 'Save failed'));
+    },
+    [refresh],
+  );
 
   const handleSearchChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -60,7 +77,7 @@ export function PatientList({ patients, isLoading, error, onSearch, dueByPatient
   );
 
   const ViewToggle = (
-    <Tabs value={view} onValueChange={(v) => setView(v as 'grid' | 'table')}>
+    <Tabs value={view} onValueChange={handleViewChange}>
       <TabsList>
         <TabsTrigger value="grid" aria-label="Grid view">
           <LayoutGrid className="size-4" />

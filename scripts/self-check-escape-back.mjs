@@ -8,10 +8,10 @@
  * a time — including the idle-lock overlay via its data-idle-lock-overlay
  * attribute: it is a bare portal div, role=dialog but no data-state, so the
  * Radix selector misses it), no
- * popper/menu/listbox up, focus not in a text field. Dashboard and Settings
- * are top-level: Escape does nothing there. This pin fails if a guard is
- * dropped, the parent map loses a route, the mount disappears, or the spec
- * stops measuring the chain.
+ * popper/menu/listbox up, focus not in a text field. Dashboard is top-level:
+ * Escape does nothing there; Settings steps back to it. This pin fails if a
+ * guard is dropped, the parent map loses a route, the mount disappears, or
+ * the spec stops measuring the chain.
  *
  * Run: node scripts/self-check-escape-back.mjs
  */
@@ -51,12 +51,12 @@ assert.doesNotMatch(
 );
 
 // 2. The parent map: every step of the user-stated chain plus the sibling
-//    top-level tabs; dashboard/settings deliberately unmapped.
+//    top-level tabs; the dashboard itself stays unmapped.
 assert.match(handler, /path === '\/patients\/report'/, 'report must step back to the patient');
 assert.match(handler, /\/patients\/view\?id=/, 'report → patient must carry the patient id');
 assert.match(handler, /path === '\/patients\/view'\) return '\/patients'/, 'patient must step back to the patient list');
-assert.match(handler, /path === '\/patients' \|\| path === '\/photos' \|\| path === '\/compare'\) return '\/'/, 'patient list, photos and compare must step back to the dashboard');
-assert.match(handler, /return null; \/\/ dashboard, settings/, 'dashboard and settings must stay unmapped (Escape free)');
+assert.match(handler, /path === '\/patients' \|\| path === '\/photos' \|\| path === '\/compare' \|\| path === '\/settings'\) return '\/'/, 'patient list, photos, compare and settings must step back to the dashboard');
+assert.match(handler, /return null; \/\/ dashboard/, 'the dashboard must stay unmapped (Escape free)');
 
 // 3. Page-level Escape owners must claim the event (preventDefault) when
 //    they act, so the deferred navigation only fires on unclaimed presses —
@@ -83,5 +83,6 @@ const spec = readFileSync(new URL('../tests/escape-back.spec.ts', import.meta.ur
 assert.match(spec, /\/patients\/report\?id=p1/, 'escape-back spec must walk the report chain');
 assert.match(spec, /closes an open dialog first/, 'escape-back spec must pin the dialog-first layering');
 assert.match(spec, /text field does not navigate/, 'escape-back spec must pin the typing guard');
+assert.match(spec, /\/settings'/, 'escape-back spec must pin Settings stepping back to the dashboard');
 
 console.log('escape-back: guards + parent map + mount + spec pins accounted for');

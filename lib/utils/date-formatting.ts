@@ -126,3 +126,35 @@ export function parseDobInput(input: string): Date | null {
   }
   return null;
 }
+
+/**
+ * Applies a date-input value ('yyyy-MM-dd', what <input type="date"> yields)
+ * to an existing capture time: the calendar day moves, the original time of
+ * day is kept — formatCaptureDate shows it, so re-dating an import must not
+ * silently rewrite its time to midnight. Strict parse (no rollover, no
+ * new Date(string) UTC shift — the same trap parseYmd in lib/utils/audit.ts
+ * guards); null when the text is not a complete date, and the caller then
+ * keeps the original.
+ */
+export function shiftCaptureDate(original: Date, ymd: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return null;
+  const [year, month, day] = [+m[1], +m[2] - 1, +m[3]];
+  const shifted = new Date(
+    year,
+    month,
+    day,
+    original.getHours(),
+    original.getMinutes(),
+    original.getSeconds(),
+    original.getMilliseconds(),
+  );
+  if (
+    shifted.getFullYear() !== year ||
+    shifted.getMonth() !== month ||
+    shifted.getDate() !== day
+  ) {
+    return null; // rolled over (e.g. 30/02/2025) — treat as no date
+  }
+  return shifted;
+}

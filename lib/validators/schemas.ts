@@ -61,6 +61,9 @@ export const photoRecordUpdateSchema = z.object({
   pinY: z.number().min(0).max(1).optional().nullable(),
   pinSpace: z.enum(['body', 'part']).optional().nullable(),
   pinView: z.enum(['front', 'back']).optional().nullable(),
+  // Back-dating a saved photo (e.g. an import whose file mtime was today).
+  // Same never-in-the-future rule as creation.
+  capturedAt: z.date().refine((d) => d.getTime() <= Date.now(), 'Capture date cannot be in the future').optional(),
 });
 
 export type PhotoRecordCreate = z.infer<typeof photoRecordCreateSchema>;

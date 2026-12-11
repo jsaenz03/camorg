@@ -9,6 +9,7 @@
  */
 
 import { v4 as uuidv4 } from 'uuid';
+import { format } from 'date-fns';
 import type { PhotoRecord } from '@/types/photo';
 import type { PhotoRecordCreate, PhotoRecordUpdate } from '@/lib/validators/schemas';
 import { BILATERAL_BODY_PARTS, type BodyPart, type BodyView, type Laterality, type PinpointSpace } from '@/types/body-part';
@@ -348,7 +349,7 @@ export class PhotoService implements IPhotoService {
 
   /**
    * Updates photo metadata (body part, side, notes, subpart, series, schedule,
-   * and the body-map pinpoint X).
+   * capture date, and the body-map pinpoint X).
    */
   async updatePhoto(id: string, data: PhotoRecordUpdate): Promise<PhotoRecord> {
     await ensureWritable();
@@ -385,6 +386,11 @@ export class PhotoService implements IPhotoService {
         : photo.lesionGroup;
     const updatedReviewDueAt =
       validated.reviewDueAt !== undefined ? validated.reviewDueAt : photo.reviewDueAt;
+    // Back-dating a saved photo (import with a wrong file date). Absent =
+    // untouched, so an unrelated save never nudges the stored capture time.
+    const updatedCapturedAt =
+      validated.capturedAt !== undefined ? validated.capturedAt : photo.capturedAt;
+    const capturedAtChanged = updatedCapturedAt.getTime() !== photo.capturedAt.getTime();
     // The X belongs to the diagram it was marked on: an explicit pin wins
     // (including explicit null = clear), moving the photo to a different part
     // clears the old mark (its coordinates mean nothing on the new diagram),
@@ -398,8 +404,9 @@ export class PhotoService implements IPhotoService {
     await db.execute(
       `UPDATE photos
          SET body_part = $1, laterality = $2, subpart = $3, clinical_notes = $4, lesion_group = $5,
-             review_due_at = $6, pin_x = $7, pin_y = $8, pin_space = $9, pin_view = $10, updated_at = $11
-       WHERE id = $12`,
+             review_due_at = $6, pin_x = $7, pin_y = $8, pin_space = $9, pin_view = $10,
+             captured_at = $11, updated_at = $12
+       WHERE id = $13`,
       [
         updatedBodyPart,
         updatedLaterality,
@@ -411,6 +418,7 @@ export class PhotoService implements IPhotoService {
         updatedPinY,
         updatedPinSpace,
         updatedPinView,
+        updatedCapturedAt.getTime(),
         nowMs,
         id,
       ]
@@ -420,6 +428,9 @@ export class PhotoService implements IPhotoService {
       `${updatedBodyPart ?? 'Unspecified'}${updatedLaterality ? ` (${updatedLaterality})` : ''}`,
       ...(updatedSubpart ? [updatedSubpart] : []),
       ...(updatedLesionGroup ? [`series: ${updatedLesionGroup}`] : []),
+      ...(capturedAtChanged
+        ? [`capture date set to ${format(updatedCapturedAt, 'd/M/yyyy')}`]
+        : []),
     ];
     void auditService.record('photo.update', {
       entityType: 'photo',
@@ -455,6 +466,7 @@ export class PhotoService implements IPhotoService {
       clinicalNotes: updatedNotes,
       lesionGroup: updatedLesionGroup,
       reviewDueAt: updatedReviewDueAt,
+      capturedAt: updatedCapturedAt,
       pinX: updatedPinX,
       pinY: updatedPinY,
       pinSpace: updatedPinSpace,

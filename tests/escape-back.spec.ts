@@ -5,8 +5,8 @@
  * report → patient → patient list → dashboard, matching the pages' own back
  * buttons, with the guards that make Escape predictable — while a dialog is
  * open Escape only closes it (URL unchanged) and the NEXT Escape steps back;
- * focus inside a text field opts out; the dashboard and Settings are
- * top-level so Escape does nothing there.
+ * focus inside a text field opts out; the dashboard is top-level so Escape
+ * stops there, and Settings steps back to it.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -83,6 +83,14 @@ test('Escape walks report → patient → patient list → dashboard, then stops
   await page.keyboard.press('Escape'); // dashboard is top-level
   await page.waitForTimeout(600);
   expect(await path(page)).toBe('/');
+});
+
+test('Escape in Settings steps back to the dashboard', async ({ page }) => {
+  await fakeIpc(page);
+  await page.goto('/settings');
+  await page.getByRole('heading', { name: 'Settings' }).waitFor({ state: 'visible', timeout: 20000 });
+  await page.keyboard.press('Escape');
+  await arrive(page, '/');
 });
 
 test('Escape closes an open dialog first, then steps back on the next press', async ({ page }) => {

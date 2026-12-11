@@ -47,6 +47,8 @@ export interface Clinician {
     navLayout: NavLayout;
     /** Interface scale as a percentage (80–130); 100 is the default. */
     uiScale: number;
+    /** Patients list layout: card grid or data table. */
+    patientsView: 'grid' | 'table';
     /** Ordered dashboard widget ids; null = the default layout. Unknown ids
      *  (from a newer app version) are kept but ignored at render time. */
     dashboardWidgets: string[] | null;

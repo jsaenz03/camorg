@@ -18,8 +18,8 @@
  * → step back. Fullscreen owners that replace the Radix dialog entirely
  * (the photo annotator) mark themselves with data-escape-owner so Escape
  * does nothing underneath them. Focus inside a text field also opts out —
- * Escape while typing is the user's own — and the dashboard and Settings
- * are top-level: Escape does nothing there.
+ * Escape while typing is the user's own — and the dashboard is top-level:
+ * Escape does nothing there.
  *
  * Mounted once in the dashboard layout. Pinned by tests/escape-back.spec.ts
  * and scripts/self-check-escape-back.mjs.
@@ -37,8 +37,8 @@ function parentOf(pathname: string, search: string): string | null {
     return id ? `/patients/view?id=${encodeURIComponent(id)}` : '/patients';
   }
   if (path === '/patients/view') return '/patients';
-  if (path === '/patients' || path === '/photos' || path === '/compare') return '/';
-  return null; // dashboard, settings, anything unmapped: Escape stays free
+  if (path === '/patients' || path === '/photos' || path === '/compare' || path === '/settings') return '/';
+  return null; // dashboard, anything unmapped: Escape stays free
 }
 
 export function EscapeBack() {

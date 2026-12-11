@@ -44,7 +44,7 @@ import {
 import { photoService } from '@/lib/services/photo-service';
 import { patientService } from '@/lib/services/patient-service';
 import { useAuth } from '@/lib/auth/auth-context';
-import { formatCaptureDate } from '@/lib/utils/date-formatting';
+import { formatCaptureDate, shiftCaptureDate } from '@/lib/utils/date-formatting';
 import { notifyAttentionChanged } from '@/lib/services/notification-service';
 import { photoReviewStatus } from '@/lib/utils/photo-review';
 import { useBranding } from '@/components/branding-boot';
@@ -54,6 +54,7 @@ import { ResultFilesSection } from './result-files-section';
 import { ClinicalNotesField } from './clinical-notes-field';
 import { SubpartInput } from './subpart-suggestions';
 import { PhotoMoveDialog } from './photo-move-dialog';
+import { HintTooltip } from './hint-tooltip';
 import { BodyMapBadge } from '@/components/patient/body-map-badge';
 import { BodyMapPicker, PinMarker } from '@/components/patient/body-map-picker';
 import { PartDetailDiagram, hasPartDetail } from '@/components/patient/part-detail-diagram';
@@ -125,6 +126,9 @@ export function PhotoDetailDialog({
   const [patientName, setPatientName] = useState<string | null>(null);
   const [lesionGroupInput, setLesionGroupInput] = useState('');
   const [reviewDueInput, setReviewDueInput] = useState('');
+  // 'yyyy-MM-dd' from the capture-date input; saved only when the day
+  // actually changed (see handleSave).
+  const [captureDateInput, setCaptureDateInput] = useState('');
   const [lastReviewedAt, setLastReviewedAt] = useState<Date | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
@@ -183,6 +187,7 @@ export function PhotoDetailDialog({
     setClinicalNotes(photo.clinicalNotes ?? '');
     setLesionGroupInput(photo.lesionGroup ?? '');
     setReviewDueInput(photo.reviewDueAt ? format(photo.reviewDueAt, 'yyyy-MM-dd') : '');
+    setCaptureDateInput(format(photo.capturedAt, 'yyyy-MM-dd'));
     setLastReviewedAt(photo.lastReviewedAt);
     setConfirmDelete(false);
     setAnnotate(false);
@@ -360,6 +365,13 @@ export function PhotoDetailDialog({
     // bodyPart may be null: the photo was saved without one and the picker
     // was left untouched — that edits fine (it inherits one when linked).
     if (!photo) return;
+    // The input is day-precision while the stored capture time carries a
+    // clock time: send it only when the day actually changed, so an
+    // untouched save can't round-trip (and drift) the stored time.
+    const captureDayChanged = captureDateInput !== format(photo.capturedAt, 'yyyy-MM-dd');
+    const shiftedCapture = captureDayChanged
+      ? shiftCaptureDate(photo.capturedAt, captureDateInput)
+      : null;
     setIsSaving(true);
     try {
       await photoService.updatePhoto(photo.id, {
@@ -369,6 +381,7 @@ export function PhotoDetailDialog({
         clinicalNotes: clinicalNotes.trim() || null,
         lesionGroup: normalizeLesionGroup(lesionGroupInput),
         reviewDueAt: parsedReviewDue,
+        capturedAt: shiftedCapture ?? undefined,
         pinX: pin?.x ?? null,
         pinY: pin?.y ?? null,
         pinSpace: pin?.space ?? null,
@@ -547,8 +560,28 @@ export function PhotoDetailDialog({
             </div>
 
             <dl className="grid grid-cols-3 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Captured</dt>
-              <dd className="col-span-2">{formatCaptureDate(photo.capturedAt)}</dd>
+              <dt className="flex items-center gap-1 text-muted-foreground">
+                Captured
+                <HintTooltip label="capture date">
+                  Re-date a photo here — e.g. an import that saved with
+                  today&rsquo;s date. The time of day is kept, and the photo
+                  moves to match in the timeline, series and reports.
+                </HintTooltip>
+              </dt>
+              <dd className="col-span-2">
+                {/* Day-precision edit of the saved capture time: re-date an
+                    import here instead of the capture-time-only override at
+                    save. Saves with the form (pinned Save button). */}
+                <Input
+                  type="date"
+                  aria-label="Capture date"
+                  value={captureDateInput}
+                  min="1900-01-01"
+                  max={format(new Date(), 'yyyy-MM-dd')}
+                  onChange={(e) => setCaptureDateInput(e.target.value)}
+                  disabled={isSaving || isDeleting}
+                />
+              </dd>
               <dt className="text-muted-foreground">Last reviewed</dt>
               <dd className="col-span-2">
                 {lastReviewedAt ? formatCaptureDate(lastReviewedAt) : 'Never'}
@@ -562,7 +595,14 @@ export function PhotoDetailDialog({
             {!photo.isDeleted && (
               <div className="space-y-2 rounded-md border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium">Review</p>
+                  <p className="flex items-center gap-1 text-sm font-medium">
+                    Review
+                    <HintTooltip label="mark reviewed">
+                      Mark reviewed records today for this photo, clears a
+                      scheduled date, and counts as the patient&rsquo;s review
+                      too.
+                    </HintTooltip>
+                  </p>
                   {reviewOffer ? (
                     <div className="flex gap-1.5">
                       <Button
@@ -645,15 +685,20 @@ export function PhotoDetailDialog({
                   )}
                   <p className="text-xs text-muted-foreground">{dueHint}</p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Mark reviewed records today for this photo, clears a scheduled
-                  date, and counts as the patient’s review too.
-                </p>
               </div>
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="photo-series">Lesion series</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="photo-series">Lesion series</Label>
+                <HintTooltip label="lesion series">
+                  Name a series to link before/after photos of the same lesion —
+                  they badge together in the timeline and can be filtered as
+                  one. You can also drag one photo tile onto another in any
+                  gallery: drop onto a different series (or an unlinked photo)
+                  to link, onto the same series to unlink.
+                </HintTooltip>
+              </div>
               <Input
                 id="photo-series"
                 value={lesionGroupInput}
@@ -698,13 +743,6 @@ export function PhotoDetailDialog({
                   </div>
                 </div>
               )}
-              <p className="text-xs text-muted-foreground">
-                Name a series to link before/after photos of the same lesion —
-                they badge together in the timeline and can be filtered as one.
-                You can also drag one photo tile onto another in any gallery:
-                drop onto a different series (or an unlinked photo) to link,
-                onto the same series to unlink.
-              </p>
             </div>
 
             <div className="space-y-2">
