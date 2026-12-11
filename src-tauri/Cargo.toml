@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.15.3"
+version = "0.16.0"
 description = "Camog — Clinical Photo Documentation"
 authors = ["Camog"]
 license = ""
