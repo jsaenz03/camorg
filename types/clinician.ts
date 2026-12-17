@@ -49,6 +49,10 @@ export interface Clinician {
     uiScale: number;
     /** Patients list layout: card grid or data table. */
     patientsView: 'grid' | 'table';
+    /** Patient photos layout: bento grid or the big-thumbnail carousel. */
+    photosView: 'bento' | 'carousel';
+    /** Carousel view: one row per month instead of one continuous strip. */
+    photosGroupByMonth: boolean;
     /** Ordered dashboard widget ids; null = the default layout. Unknown ids
      *  (from a newer app version) are kept but ignored at render time. */
     dashboardWidgets: string[] | null;

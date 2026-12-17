@@ -146,6 +146,23 @@ pub struct ReportOutcome {
   pub handoff: Option<String>,
 }
 
+/// Progress ping for the report dialog while a render is under way: up to 50
+/// photos are read, decrypted and decoded one at a time before krilla lays
+/// the pages out, and that first phase is the slow one.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportProgress {
+  /// Photos fully prepared so far (0..=total).
+  pub done: u32,
+  /// Photos in the report.
+  pub total: u32,
+  /// "photos" while reading/decrypting each photo, "render" while krilla
+  /// lays out the pages, "handoff" as the mail client is about to open
+  /// (email draft only — the UI hides its dialog then, because the Windows
+  /// MAPI compose window blocks this command until it is closed).
+  pub stage: String,
+}
+
 /// One loaded font face: krilla's draw-side handle plus skrifa metrics for
 /// measuring text (krilla 0.8 exposes no public width API).
 struct Face {
@@ -1218,15 +1235,29 @@ fn render_report(
 static GENERATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
-pub async fn generate_case_report(request: ReportRequest) -> Result<ReportOutcome, String> {
+pub async fn generate_case_report(
+  app: tauri::AppHandle,
+  request: ReportRequest,
+  on_progress: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Result<ReportOutcome, String> {
+  use tauri::Manager;
+  // The channel id is only resolvable on the webview that created it — the
+  // report page is the main window. None when no UI asked (the phone link's
+  // report request calls without a channel).
+  let on_progress = on_progress.and_then(|id| {
+    app
+      .get_webview_window("main")
+      .map(|wv| id.channel_on(wv.as_ref().clone()))
+  });
   let photo_count = request.photos.len();
   // Rendering up to 50 photos takes seconds, and sync commands run on the
   // main thread — a sync generator freezes the whole app while it works
   // (on Windows the window ghosts white / "not responding"). Same shape as
   // email_case_report: keep the main thread free.
-  let result = tauri::async_runtime::spawn_blocking(move || generate_case_report_inner(request))
-    .await
-    .map_err(|e| format!("Report task failed: {e}"))?;
+  let result =
+    tauri::async_runtime::spawn_blocking(move || generate_case_report_inner(request, on_progress))
+      .await
+      .map_err(|e| format!("Report task failed: {e}"))?;
   // Recorded for Settings → Diagnostics; messages must stay patient-free
   // (counts and pages only).
   match result {
@@ -1266,15 +1297,19 @@ fn decode_report_image(bytes: Vec<u8>) -> Result<Image, String> {
   Image::from_png(png.into(), true)
 }
 
-fn generate_case_report_inner(request: ReportRequest) -> Result<ReportOutcome, String> {
+fn generate_case_report_inner(
+  request: ReportRequest,
+  on_progress: Option<tauri::ipc::Channel<ReportProgress>>,
+) -> Result<ReportOutcome, String> {
   // Poison can only follow a panic mid-render; the lock state is still fine.
   let _serialize = GENERATE_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let fonts = load_fonts();
 
   // Read and validate every photo before writing anything, so a moved file
   // fails up-front instead of producing a half-finished report on disk.
+  let total = request.photos.len() as u32;
   let mut photos = Vec::with_capacity(request.photos.len());
-  for p in &request.photos {
+  for (i, p) in request.photos.iter().enumerate() {
     let raw = std::fs::read(&p.path).map_err(|_| {
       format!(
         "Could not read the photo captured {}. It may have been moved or deleted. Reopen this patient's timeline and try again.",
@@ -1292,6 +1327,20 @@ fn generate_case_report_inner(request: ReportRequest) -> Result<ReportOutcome, S
       )
     })?;
     photos.push(PhotoDraw { image, photo: p.clone() });
+    if let Some(ch) = &on_progress {
+      let _ = ch.send(ReportProgress {
+        done: (i + 1) as u32,
+        total,
+        stage: String::from("photos"),
+      });
+    }
+  }
+  if let Some(ch) = &on_progress {
+    let _ = ch.send(ReportProgress {
+      done: total,
+      total,
+      stage: String::from("render"),
+    });
   }
 
   // Pass 1 counts pages; pass 2 renders with "Page x of y" footers.
@@ -1616,8 +1665,15 @@ pub async fn email_case_report(
   request: ReportRequest,
   recipient: Option<String>,
   custom: Option<CustomDraft>,
+  on_progress: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<ReportOutcome, String> {
   use tauri::Manager;
+  // Same channel resolution as generate_case_report: main window only.
+  let on_progress = on_progress.and_then(|id| {
+    app
+      .get_webview_window("main")
+      .map(|wv| id.channel_on(wv.as_ref().clone()))
+  });
   let photo_count = request.photos.len();
   // The mailto fallback copies the PDF somewhere the clinician can attach
   // it from; Downloads is where a mail app's attach dialog starts.
@@ -1627,7 +1683,7 @@ pub async fn email_case_report(
   // handoff must go to the blocking pool or the app and tray freeze for the
   // life of the draft.
   let result = tauri::async_runtime::spawn_blocking(move || {
-    email_case_report_inner(request, recipient, custom, download_dir)
+    email_case_report_inner(request, recipient, custom, download_dir, on_progress)
   })
   .await
   .map_err(|e| format!("Email draft task failed: {e}"))?;
@@ -1678,6 +1734,7 @@ fn email_case_report_inner(
   recipient: Option<String>,
   custom: Option<CustomDraft>,
   download_dir: Option<std::path::PathBuf>,
+  on_progress: Option<tauri::ipc::Channel<ReportProgress>>,
 ) -> Result<ReportOutcome, String> {
   sweep_stale_drafts();
   let recipient = recipient
@@ -1710,7 +1767,7 @@ fn email_case_report_inner(
   // Byte-identical to the Save PDF output: same renderer, same request.
   // Only the Windows branches below annotate how the draft left the device.
   #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
-  let mut outcome = generate_case_report_inner(request.clone())?;
+  let mut outcome = generate_case_report_inner(request.clone(), on_progress.clone())?;
   // Plaintext PHI in a shared temp dir: owner-only on Unix (Windows %TEMP%
   // is already per-user).
   #[cfg(unix)]
@@ -1721,6 +1778,17 @@ fn email_case_report_inner(
   let pdf =
     std::fs::read(&pdf_path).map_err(|e| format!("Could not read back the generated PDF: {e}"))?;
   let attachment_name = draft_attachment_name(&request.patient_name);
+  // The PDF is done — tell the UI to drop its progress dialog before the
+  // mail client takes over. The Windows MAPI compose window blocks this
+  // command until the clinician closes it, so the dialog must not sit there
+  // claiming to render while the draft is being written.
+  if let Some(ch) = &on_progress {
+    let _ = ch.send(ReportProgress {
+      done: request.photos.len() as u32,
+      total: request.photos.len() as u32,
+      stage: String::from("handoff"),
+    });
+  }
 
   #[cfg(target_os = "windows")]
   {

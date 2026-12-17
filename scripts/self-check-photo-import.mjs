@@ -17,6 +17,7 @@ import {
   baseName,
   captureDateFor,
   clampCaptureDate,
+  classifyDroppedFile,
   classifyPickedFile,
   mimeTypeForFileName,
   partitionByExisting,
@@ -70,6 +71,20 @@ assert.ok(big && big.tooLarge === true && big.mimeType === 'image/jpeg');
 assert.equal(big.name, 'big.JPG');
 const atLimit = classifyPickedFile('/tmp/ok.jpg', { size: IMPORT_MAX_BYTES, mtimeMs: NOW });
 assert.ok(atLimit && atLimit.tooLarge === false);
+
+// 5b. Drop classification applies the same rules to a dropped File: classify
+//     by NAME (browsers leave type empty for some files), keep the File so
+//     the import reads its bytes, flag oversize, drop unsupported extensions.
+function fakeFile(name, size, lastModified) {
+  return { name, size, lastModified, type: '', arrayBuffer: async () => new ArrayBuffer(0) };
+}
+const dropped = classifyDroppedFile(fakeFile('scan.HEIC', 1234, NOW));
+assert.ok(dropped && dropped.mimeType === 'image/heic', 'HEIC drop classified by name');
+assert.equal(dropped.path, '', 'dropped candidates carry no path');
+assert.ok(dropped.file, 'dropped candidate keeps its File for byte reads');
+assert.equal(classifyDroppedFile(fakeFile('virus.exe', 10, NOW)), null, 'unsupported drop rejected');
+const droppedBig = classifyDroppedFile(fakeFile('big.png', IMPORT_MAX_BYTES + 1, NOW));
+assert.ok(droppedBig && droppedBig.tooLarge === true, 'oversize drop flagged, not imported');
 
 // 6. Date mode: 'file' uses the clamped stamp; 'custom' overrides for all;
 //    a custom future date still clamps.

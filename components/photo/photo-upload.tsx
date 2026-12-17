@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { ImagePlus, UploadCloud } from 'lucide-react';
+import { ImagePlus, Loader2, UploadCloud } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Patient } from '@/types/patient';
 import { consentStatus } from '@/types/patient';
@@ -58,6 +58,9 @@ export function PhotoUpload({ patient, label = 'Upload', onSaved }: PhotoUploadP
   const [index, setIndex] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
+  // Drag ended in-window; WebKit is materialising the Finder file promises
+  // and the drop event hasn't arrived yet.
+  const [isReceiving, setIsReceiving] = useState(false);
   // Resolved on the first save of a batch when no patient was supplied; the
   // rest of the batch saves to the same record so a renamed field mid-batch
   // can't fragment the patient across two rows.
@@ -78,27 +81,57 @@ export function PhotoUpload({ patient, label = 'Upload', onSaved }: PhotoUploadP
     const hasFiles = (event: DragEvent) =>
       Array.from(event.dataTransfer?.types ?? []).includes('Files');
 
+    // The overlay must never stick, but it must also not vanish the instant
+    // drag events pause: after an in-window release, WebKit materialises the
+    // Finder file promises BEFORE the drop event arrives. So the self-heal
+    // timer transitions to a "receiving" state instead of clearing outright,
+    // with its own safety timeout in case the drop never comes.
+    let clearTimer: number | undefined;
+    let receivingTimer: number | undefined;
+    const armClearTimer = () => {
+      window.clearTimeout(clearTimer);
+      clearTimer = window.setTimeout(() => {
+        setIsDragActive(false);
+        setIsReceiving(true);
+        window.clearTimeout(receivingTimer);
+        receivingTimer = window.setTimeout(() => setIsReceiving(false), 15000);
+      }, 400);
+    };
+    const settle = () => {
+      window.clearTimeout(clearTimer);
+      window.clearTimeout(receivingTimer);
+      setIsDragActive(false);
+      setIsReceiving(false);
+    };
+
     const handleDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       event.preventDefault();
       setIsDragActive(true);
+      setIsReceiving(false);
+      armClearTimer();
     };
     const handleDragLeave = (event: DragEvent) => {
       if (event.relatedTarget === null) {
-        setIsDragActive(false);
+        settle();
       }
     };
+    // On drop, dataTransfer.files is the authority — the types list has been
+    // observed to lie on the drop event — and the overlay clears BEFORE any
+    // guard, so a rejected drop can never leave it stuck.
     const handleDrop = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
       event.preventDefault();
-      setIsDragActive(false);
-      acceptFiles(Array.from(event.dataTransfer?.files ?? []));
+      settle();
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length > 0) acceptFiles(files);
     };
 
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('dragleave', handleDragLeave);
     window.addEventListener('drop', handleDrop);
     return () => {
+      window.clearTimeout(clearTimer);
+      window.clearTimeout(receivingTimer);
       window.removeEventListener('dragover', handleDragOver);
       window.removeEventListener('dragleave', handleDragLeave);
       window.removeEventListener('drop', handleDrop);
@@ -124,6 +157,13 @@ export function PhotoUpload({ patient, label = 'Upload', onSaved }: PhotoUploadP
     }
     if (valid.length === 0) {
       return;
+    }
+    // A multi-file drop otherwise reads as "nothing happened": the first
+    // metadata dialog opens silently while the rest of the batch waits.
+    if (valid.length > 1) {
+      toast.info(
+        `${valid.length} photos queued — you'll confirm the details for each one.`,
+      );
     }
     setResolvedPatient(null);
     setQueue(valid);
@@ -300,6 +340,38 @@ export function PhotoUpload({ patient, label = 'Upload', onSaved }: PhotoUploadP
                 ? `to ${activePatient.name}’s file — you’ll add details before they save`
                 : 'to a patient’s file — you’ll choose the patient before they save'}
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Batch receive overlay: after an in-window release, macOS WebKit
+          materialises the Finder file promises before the drop event arrives
+          (seconds for large photos) — a bare page there read as "nothing
+          happened". The overlay flips to a receiving state for that window,
+          then hands over to the metadata dialog. Saves stay on the form's
+          own button spinner: they run one dialog at a time. */}
+      {(isDragActive || isReceiving) && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-8 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-4 border-dashed border-primary p-12 text-center">
+            {isReceiving ? (
+              <>
+                <Loader2 className="size-12 animate-spin text-primary" aria-hidden />
+                <p className="text-lg font-semibold">Receiving photos…</p>
+                <p className="text-sm text-muted-foreground">
+                  You’ll add the details for each one next.
+                </p>
+              </>
+            ) : (
+              <>
+                <ImagePlus className="size-12 text-primary" />
+                <p className="text-lg font-semibold">Drop photos to add them</p>
+                <p className="text-sm text-muted-foreground">
+                  {activePatient
+                    ? `to ${activePatient.name}’s file — you’ll add details before they save`
+                    : 'to a patient’s file — you’ll choose the patient before they save'}
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}

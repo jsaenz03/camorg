@@ -115,7 +115,10 @@ function SettingsContent() {
       />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        {/* Ten admin tabs: wrap to a second row on the 900px window floor
+            instead of forcing the whole page 97px wider than the inset
+            (the nowrap strip's min-content clipped every tab's right edge). */}
+        <TabsList className="w-full flex-wrap">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="templates">Templates</TabsTrigger>
           {isAdmin && <TabsTrigger value="users">Users</TabsTrigger>}

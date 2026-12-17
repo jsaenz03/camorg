@@ -63,3 +63,23 @@ export function marqueeDelta(options: {
   }
   return { gained, lost };
 }
+
+/**
+ * Shift-click range selection: the inclusive run of ids from the anchor
+ * (the last-picked tile) to the shift-clicked target, in the gallery's
+ * display order — so "click two photos" grabs everything between them.
+ * A missing end (filtered out, first pick, cleared selection) falls back to
+ * the target alone, and the caller unions the result into its selection.
+ */
+export function rangeSelectIds(
+  orderedIds: string[],
+  anchorId: string | null,
+  targetId: string,
+): string[] {
+  const to = orderedIds.indexOf(targetId);
+  if (to === -1) return [];
+  const from = anchorId === null ? -1 : orderedIds.indexOf(anchorId);
+  if (from === -1) return [targetId];
+  const [start, end] = from < to ? [from, to] : [to, from];
+  return orderedIds.slice(start, end + 1);
+}

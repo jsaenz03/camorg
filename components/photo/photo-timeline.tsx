@@ -1,21 +1,33 @@
 /**
  * PhotoTimeline Component
  *
- * Bento grid of photos for a patient, newest first. Image-forward tiles,
- * a body-part filter, and an optional "jump to date" calendar filter. The
- * newest photo is featured (spans 2×2).
+ * Photos for a patient through one of two layouts, picked with the toolbar's
+ * view toggle: the bento grid (default — newest first, newest photo featured
+ * 2×2) or the big-thumbnail carousel (chronological rows, optionally grouped
+ * by month). Both follow the same filter bar: body part, series, attachments
+ * and a "jump to date" calendar filter.
  */
 
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { format } from 'date-fns';
-import { Images, FilterX, Calendar as CalendarIcon } from 'lucide-react';
+import {
+  CalendarRange,
+  FilterX,
+  GalleryHorizontal,
+  Images,
+  LayoutGrid,
+  Calendar as CalendarIcon,
+} from 'lucide-react';
 import type { PhotoRecord } from '@/types/photo';
 import type { BodyPart } from '@/types/body-part';
 import { BodyPartLabels, BODY_PARTS } from '@/types/body-part';
 import { applyTimelineFilter, type TimelineFilter } from '@/lib/utils/timeline-filter';
+import { rangeSelectIds } from '@/lib/utils/box-select';
 import { PhotoBento } from './photo-bento';
+import { PhotoBulkActions } from './photo-bulk-actions';
+import { PhotoCarouselView } from './photo-carousel-view';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -31,6 +43,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Toggle } from '@/components/ui/toggle';
 import { cn } from '@/lib/utils';
 
 interface PhotoTimelineProps {
@@ -43,6 +57,17 @@ interface PhotoTimelineProps {
       The patient page carries it to the case report so the report — and its
       print — cover exactly the photos the grid is showing. */
   onFilterChange?: (filter: TimelineFilter) => void;
+  /** Bento grid (default) or big-thumbnail carousel. */
+  view?: 'bento' | 'carousel';
+  /** Carousel only: one row per month instead of one continuous strip. */
+  groupByMonth?: boolean;
+  /** Present when the layout is a persisted preference — shows the toolbar
+      view toggle. The page owns the persistence, like patientsView. */
+  onViewChange?: (view: 'bento' | 'carousel') => void;
+  onGroupByMonthChange?: (grouped: boolean) => void;
+  /** Fired when bulk actions (e.g. multi-select delete) changed the photo
+      set, so the page can refresh its data. */
+  onPhotosChanged?: () => void;
 }
 
 /** Select sentinel for the "not in a series" option — never a real series
@@ -55,6 +80,11 @@ export function PhotoTimeline({
   showFilter = true,
   onCompare,
   onFilterChange,
+  view = 'bento',
+  groupByMonth = false,
+  onViewChange,
+  onGroupByMonthChange,
+  onPhotosChanged,
 }: PhotoTimelineProps) {
   const [bodyPartFilter, setBodyPartFilter] = useState<BodyPart | 'all'>('all');
   const [seriesFilter, setSeriesFilter] = useState<string | 'all' | typeof SERIES_NONE>('all');
@@ -64,6 +94,8 @@ export function PhotoTimeline({
   // resolved against the filtered set so filtered-out tiles drop out of the
   // carry instead of silently linking from another filter's context.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  // The last-picked tile — Shift-click extends the selection from here.
+  const anchorIdRef = useRef<string | null>(null);
 
   // Lesion series present in the (already access-filtered) photo set.
   const seriesOptions = useMemo(
@@ -110,6 +142,7 @@ export function PhotoTimeline({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         setSelectedIds(new Set());
+        anchorIdRef.current = null;
         e.preventDefault();
         // The last ⌘/Ctrl-clicked tile keeps focus after the clear, and
         // Chromium paints its :focus-visible ring from the Escape keydown
@@ -126,10 +159,30 @@ export function PhotoTimeline({
   }, [selectedIds.size]);
 
   function toggleSelected(photoId: string, selected: boolean) {
+    // The anchor follows the last tile picked (⌘/Ctrl-click, band sweep), so
+    // the next Shift-click extends from there; losing the anchor tile drops it.
+    anchorIdRef.current = selected ? photoId : anchorIdRef.current === photoId ? null : anchorIdRef.current;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (selected) next.add(photoId);
       else next.delete(photoId);
+      return next;
+    });
+  }
+
+  /** Shift-click: select everything from the anchor to this tile (display
+      order), unioned on top of the selection, then re-anchor here. */
+  function handleRangeSelect(photo: PhotoRecord) {
+    const range = rangeSelectIds(
+      filteredPhotos.map((p) => p.id),
+      anchorIdRef.current,
+      photo.id,
+    );
+    anchorIdRef.current = photo.id;
+    if (range.length === 0) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of range) next.add(id);
       return next;
     });
   }
@@ -162,6 +215,10 @@ export function PhotoTimeline({
             attachments={attachmentsFilter}
             onAttachmentsChange={setAttachmentsFilter}
             count={0}
+            view={view}
+            onViewChange={onViewChange}
+            groupByMonth={groupByMonth}
+            onGroupByMonthChange={onGroupByMonthChange}
           />
         )}
         <EmptyState
@@ -201,22 +258,45 @@ export function PhotoTimeline({
           attachments={attachmentsFilter}
           onAttachmentsChange={setAttachmentsFilter}
           count={filteredPhotos.length}
+          view={view}
+          onViewChange={onViewChange}
+          groupByMonth={groupByMonth}
+          onGroupByMonthChange={onGroupByMonthChange}
         />
       )}
-      <PhotoBento
-        photos={filteredPhotos}
-        onPhotoClick={onPhotoClick}
-        selection={selection}
-        onSelectionChange={(photo, selected) => toggleSelected(photo.id, selected)}
-        onSaved={() => setSelectedIds(new Set())}
-        onCompare={onCompare}
-      />
-      {filteredPhotos.length > 1 && (
-        <p className="text-xs text-muted-foreground">
-          Tip: ⌘-click (Ctrl on Windows) photos — or Ctrl-drag a box over them — to select several,
-          then drag one onto another to link them all as one series. Escape (or a click on empty
-          space) clears the selection.
-        </p>
+      {view === 'carousel' ? (
+        <PhotoCarouselView
+          photos={filteredPhotos}
+          onPhotoClick={(photo) => onPhotoClick?.(photo)}
+          groupByMonth={groupByMonth}
+        />
+      ) : (
+        <>
+          <PhotoBento
+            photos={filteredPhotos}
+            onPhotoClick={onPhotoClick}
+            selection={selection}
+            onSelectionChange={(photo, selected) => toggleSelected(photo.id, selected)}
+            onRangeSelect={handleRangeSelect}
+            onSaved={() => setSelectedIds(new Set())}
+            onCompare={onCompare}
+          />
+          {selection.length > 0 && (
+            <PhotoBulkActions
+              selection={selection}
+              onClear={() => setSelectedIds(new Set())}
+              onDeleted={() => onPhotosChanged?.()}
+            />
+          )}
+          {filteredPhotos.length > 1 && (
+            <p className="text-xs text-muted-foreground">
+              Tip: ⌘-click (Ctrl on Windows) photos to select several — Shift-click a second photo
+              to grab everything between, or Ctrl-drag a box — then drag one onto another to link
+              them as one series, or Delete on the floating bar to remove them. Escape (or a click
+              on empty space) clears the selection.
+            </p>
+          )}
+        </>
       )}
     </div>
   );
@@ -233,6 +313,10 @@ function FilterBar({
   attachments,
   onAttachmentsChange,
   count,
+  view,
+  onViewChange,
+  groupByMonth,
+  onGroupByMonthChange,
 }: {
   bodyPart: BodyPart | 'all';
   onBodyPartChange: (next: BodyPart | 'all') => void;
@@ -244,12 +328,16 @@ function FilterBar({
   attachments: 'all' | 'with' | 'without';
   onAttachmentsChange: (next: 'all' | 'with' | 'without') => void;
   count: number;
+  view: 'bento' | 'carousel';
+  onViewChange?: (view: 'bento' | 'carousel') => void;
+  groupByMonth: boolean;
+  onGroupByMonthChange?: (grouped: boolean) => void;
 }) {
   const hasFilters =
     bodyPart !== 'all' || series !== 'all' || attachments !== 'all' || selectedDate !== undefined;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <h2 className="text-lg font-semibold">
         Timeline{' '}
         <span className="text-muted-foreground">
@@ -257,7 +345,9 @@ function FilterBar({
         </span>
       </h2>
 
-      <div className="flex items-center gap-2">
+      {/* Column 1: the filter controls, left-aligned; they wrap among
+          themselves on narrow windows instead of overflowing. */}
+      <div className="flex flex-wrap items-center gap-2">
         <Popover>
           <PopoverTrigger asChild>
             <Button
@@ -342,6 +432,40 @@ function FilterBar({
           </Button>
         )}
       </div>
+
+      {/* Column 2: layout options, not filters — their own right-aligned
+          group so they never crowd in with the filter controls. The ml-auto
+          pins them to the bar's right edge on wide AND wrapped layouts.
+          Group-by-month leads (and only shows in the carousel, whose photos
+          it arranges). Grouping is a preference too, so the same failed-save
+          semantics apply: the controls read the persisted value. */}
+      {onViewChange && (
+        <div className="ml-auto flex items-center gap-2">
+          {view === 'carousel' && onGroupByMonthChange && (
+            <Toggle
+              size="sm"
+              pressed={groupByMonth}
+              onPressedChange={onGroupByMonthChange}
+              aria-label="Group photos by month"
+            >
+              <CalendarRange className="size-4" />
+              Group by month
+            </Toggle>
+          )}
+          <Tabs value={view} onValueChange={(v) => onViewChange(v as 'bento' | 'carousel')}>
+            <TabsList>
+              <TabsTrigger value="bento" aria-label="Bento grid view">
+                <LayoutGrid className="size-4" />
+                Bento
+              </TabsTrigger>
+              <TabsTrigger value="carousel" aria-label="Carousel view">
+                <GalleryHorizontal className="size-4" />
+                Carousel
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+      )}
     </div>
   );
 }

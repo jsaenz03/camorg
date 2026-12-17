@@ -75,8 +75,11 @@ export function partitionByExisting(
 
 /** One importable file, as classified at pick time. */
 export interface ImportCandidate {
-  /** Absolute path from the picker. */
+  /** Absolute path from the picker. Empty for a dropped file. */
   path: string;
+  /** The dropped File itself, when this candidate came from a drop
+      (bytes are already in hand — no path to read). */
+  file?: File;
   /** Base name — stored as original_file_name and used for dedupe. */
   name: string;
   sizeBytes: number;
@@ -112,6 +115,25 @@ export function classifyPickedFile(
     modifiedMs: stat.mtimeMs,
     mimeType,
     tooLarge: stat.size > IMPORT_MAX_BYTES,
+  };
+}
+
+/**
+ * Same rules for a file dropped onto the dialog: classify by name (browsers
+ * don't always fill the mime), keep the File so the import reads its bytes
+ * directly. Returns null for unsupported extensions.
+ */
+export function classifyDroppedFile(file: File): ImportCandidate | null {
+  const mimeType = mimeTypeForFileName(file.name);
+  if (!mimeType) return null;
+  return {
+    path: '',
+    file,
+    name: file.name,
+    sizeBytes: file.size,
+    modifiedMs: file.lastModified,
+    mimeType,
+    tooLarge: file.size > IMPORT_MAX_BYTES,
   };
 }
 

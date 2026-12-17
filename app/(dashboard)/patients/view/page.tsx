@@ -41,6 +41,7 @@ import { usePhotos } from '@/lib/hooks/use-photos';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useBranding } from '@/components/branding-boot';
 import { patientService } from '@/lib/services/patient-service';
+import { authService } from '@/lib/services/auth-service';
 import { confirmDialog } from '@/lib/utils/confirm';
 import { notifyAttentionChanged } from '@/lib/services/notification-service';
 import { formatDateOfBirth, parseDobInput } from '@/lib/utils/date-formatting';
@@ -80,7 +81,7 @@ function PatientTimelineView() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const patientId = searchParams.get('id') as string;
-  const { clinician } = useAuth();
+  const { clinician, refresh: refreshClinician } = useAuth();
   const { reviewWarningDays, reviewStaleDays } = useBranding();
   const { openCapture, setAmbientPatient } = useCapture();
   const [isMarkingReviewed, setIsMarkingReviewed] = useState(false);
@@ -138,6 +139,24 @@ function PatientTimelineView() {
     () => applyTimelineFilter(activePhotos, timelineFilter),
     [activePhotos, timelineFilter],
   );
+
+  // Photos layout (like patientsView): a per-clinician preference that
+  // survives navigation and restarts. The toolbar controls read the
+  // persisted value, so a failed save simply leaves the toggle where it was.
+  const photosView = clinician?.preferences.photosView ?? 'bento';
+  const photosGroupByMonth = clinician?.preferences.photosGroupByMonth ?? false;
+
+  function savePhotosView(patch: {
+    photosView?: 'bento' | 'carousel';
+    photosGroupByMonth?: boolean;
+  }) {
+    authService
+      .updatePreferences(patch)
+      .then(() => refreshClinician())
+      .catch((err) =>
+        toast.error(err instanceof Error ? err.message : 'Could not save the photos view'),
+      );
+  }
 
   useEffect(() => {
     if (!patientId) {
@@ -442,8 +461,9 @@ function PatientTimelineView() {
 
       {/* Chronology strip: capture order left → right on a timeline line;
           a thumbnail click compares that photo with its predecessor. Shows
-          the filtered set, so it hides when the filters narrow below two. */}
-      {stripPhotos.length >= 2 && (
+          the filtered set, so it hides when the filters narrow below two.
+          Bento-only — the carousel view is the big-thumbnail strip itself. */}
+      {photosView === 'bento' && stripPhotos.length >= 2 && (
         <PhotoChronologyStrip
           photos={stripPhotos}
           onCompare={handleComparePhoto}
@@ -457,6 +477,11 @@ function PatientTimelineView() {
         onCompare={handleComparePhoto}
         showFilter
         onFilterChange={setTimelineFilter}
+        view={photosView}
+        groupByMonth={photosGroupByMonth}
+        onViewChange={(v) => void savePhotosView({ photosView: v })}
+        onGroupByMonthChange={(g) => void savePhotosView({ photosGroupByMonth: g })}
+        onPhotosChanged={handleDialogChanged}
       />
 
       <RecordConsentDialog

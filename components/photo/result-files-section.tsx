@@ -25,10 +25,11 @@ import {
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import type { ResultFileRecord } from '@/types/result-file';
-import { RESULT_FILE_DIALOG_FILTER } from '@/types/result-file';
-import { resultFileService } from '@/lib/services/result-file-service';
+import { RESULT_FILE_DIALOG_FILTER, resolveResultFileType } from '@/types/result-file';
+import { MAX_RESULT_FILE_BYTES, resultFileService } from '@/lib/services/result-file-service';
 import { ResultFileViewer } from '@/components/photo/result-file-viewer';
 import { Button } from '@/components/ui/button';
+import { DropZone } from '@/components/ui/dropzone';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 
@@ -41,6 +42,9 @@ function formatBytes(bytes: number): string {
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
+
+/** One sticky toast carries a multi-file attach's progress (updated in place). */
+const ATTACH_PROGRESS_TOAST_ID = 'result-files-attach';
 
 export function ResultFilesSection({
   photoId,
@@ -102,6 +106,59 @@ export function ResultFilesSection({
     }
   }
 
+  /**
+   * Dropped files ride the same pipeline as the picker (extension allowlist,
+   * 25MB cap). Unsupported/oversized ones are named and skipped up front so
+   * the drop never looks silently ignored; the rest attach one by one.
+   */
+  async function handleDrop(files: File[]) {
+    const accepted: File[] = [];
+    const rejected: string[] = [];
+    for (const file of files) {
+      if (!resolveResultFileType(file.name)) {
+        rejected.push(file.name);
+      } else if (file.size > MAX_RESULT_FILE_BYTES) {
+        rejected.push(`${file.name} (over ${Math.round(MAX_RESULT_FILE_BYTES / 1024 / 1024)}MB)`);
+      } else {
+        accepted.push(file);
+      }
+    }
+    if (rejected.length > 0) {
+      toast.error(`Skipped ${rejected.join(', ')} — unsupported type or too large.`);
+    }
+    if (accepted.length === 0) return;
+
+    setIsUploading(true);
+    let ok = 0;
+    try {
+      // Each attach encrypts and writes up to 25MB — name the file and the
+      // batch position so a multi-file drop never reads as a frozen app.
+      for (const [i, file] of accepted.entries()) {
+        if (accepted.length > 1) {
+          toast.loading(
+            `Attaching file ${i + 1} of ${accepted.length} — ${file.name}`,
+            { id: ATTACH_PROGRESS_TOAST_ID, duration: Infinity },
+          );
+        }
+        try {
+          await resultFileService.uploadFile(photoId, file);
+          ok += 1;
+        } catch (err) {
+          toast.dismiss(ATTACH_PROGRESS_TOAST_ID);
+          toast.error(`${file.name}: ${errorText(err)}`);
+        }
+      }
+      toast.dismiss(ATTACH_PROGRESS_TOAST_ID);
+      if (ok > 0) {
+        toast.success(ok === 1 ? 'Result file attached' : `${ok} files attached`);
+        await refresh();
+      }
+    } finally {
+      setIsUploading(false);
+      setConfirmRemoveId(null);
+    }
+  }
+
   async function handleSaveCopy(file: ResultFileRecord) {
     const target = await save({
       title: 'Save a copy',
@@ -150,108 +207,115 @@ export function ResultFilesSection({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <Label>Result files</Label>
-        {!isDeleted && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void handleUpload()}
-            disabled={isUploading}
-          >
-            {isUploading ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Paperclip className="size-4" />
-            )}
-            Attach file
-          </Button>
-        )}
-      </div>
+    <DropZone
+      onFiles={(files) => void handleDrop(files)}
+      label="Drop files to attach them"
+      disabled={isUploading || isDeleted}
+    >
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label>Result files</Label>
+          {!isDeleted && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleUpload()}
+              disabled={isUploading}
+            >
+              {isUploading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Paperclip className="size-4" />
+              )}
+              Attach file
+            </Button>
+          )}
+        </div>
 
-      {isLoading ? (
-        <Loader2 className="size-4 animate-spin text-muted-foreground" />
-      ) : files.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          No result files attached. Add pathology reports, letters or other
-          documents that belong with this photo.
-        </p>
-      ) : (
-        <ul className="space-y-1.5">
-          {files.map((file) => {
-            const confirming = confirmRemoveId === file.id;
-            const busy = busyId === file.id;
-            return (
-              <li
-                key={file.id}
-                className="flex items-center gap-2 rounded-md border px-2.5 py-1.5"
-              >
-                <FileText className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    className="block w-full truncate text-left text-sm underline-offset-2 hover:underline"
-                    title={`Preview ${file.originalName}`}
-                    onClick={() => setViewing(file)}
-                  >
-                    {file.originalName}
-                  </button>
-                  <p className="text-xs text-muted-foreground">
-                    {formatBytes(file.fileSizeBytes)} · attached{' '}
-                    {format(file.createdAt, 'd MMM yyyy')}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2"
-                    title="Save a copy…"
-                    disabled={busy}
-                    onClick={() => void handleSaveCopy(file)}
-                  >
-                    {busy ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Download className="size-4" />
-                    )}
-                  </Button>
-                  {!isDeleted && (
+        {isLoading ? (
+          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+        ) : files.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No result files attached. Add pathology reports, letters or other
+            documents that belong with this photo — drag them here, or use
+            Attach file.
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {files.map((file) => {
+              const confirming = confirmRemoveId === file.id;
+              const busy = busyId === file.id;
+              return (
+                <li
+                  key={file.id}
+                  className="flex items-center gap-2 rounded-md border px-2.5 py-1.5"
+                >
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      className="block w-full truncate text-left text-sm underline-offset-2 hover:underline"
+                      title={`Preview ${file.originalName}`}
+                      onClick={() => setViewing(file)}
+                    >
+                      {file.originalName}
+                    </button>
+                    <p className="text-xs text-muted-foreground">
+                      {formatBytes(file.fileSizeBytes)} · attached{' '}
+                      {format(file.createdAt, 'd MMM yyyy')}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className={`h-8 px-2 ${confirming ? 'text-destructive' : ''}`}
-                      title={confirming ? 'Click again to remove' : 'Remove'}
+                      className="h-8 px-2"
+                      title="Save a copy…"
                       disabled={busy}
-                      onClick={() => void handleRemove(file)}
+                      onClick={() => void handleSaveCopy(file)}
                     >
-                      <Trash2 className="size-4" />
+                      {busy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Download className="size-4" />
+                      )}
                     </Button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {confirmRemoveId && (
-        <p className="text-xs text-destructive">
-          Click the remove icon again to take that file off this photo.
-        </p>
-      )}
+                    {!isDeleted && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={`h-8 px-2 ${confirming ? 'text-destructive' : ''}`}
+                        title={confirming ? 'Click again to remove' : 'Remove'}
+                        disabled={busy}
+                        onClick={() => void handleRemove(file)}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {confirmRemoveId && (
+          <p className="text-xs text-destructive">
+            Click the remove icon again to take that file off this photo.
+          </p>
+        )}
 
-      {/* In-app viewer: renders straight from the stored bytes — nothing is
-          written to disk, so no duplicate files pile up in Downloads. */}
-      <ResultFileViewer
-        file={viewing}
-        onClose={() => setViewing(null)}
-        onSaveCopy={(file) => void handleSaveCopy(file)}
-        isSavingCopy={viewing !== null && busyId === viewing.id}
-      />
-    </div>
+        {/* In-app viewer: renders straight from the stored bytes — nothing is
+            written to disk, so no duplicate files pile up in Downloads. */}
+        <ResultFileViewer
+          file={viewing}
+          onClose={() => setViewing(null)}
+          onSaveCopy={(file) => void handleSaveCopy(file)}
+          isSavingCopy={viewing !== null && busyId === viewing.id}
+        />
+      </div>
+    </DropZone>
   );
 }

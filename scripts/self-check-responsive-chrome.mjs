@@ -31,7 +31,7 @@ assert.ok(
 );
 const layout = read('app/(dashboard)/layout.tsx');
 assert.ok(
-  /<SidebarInset className="overflow-x-clip">/.test(layout),
+  /<SidebarInset className="[^"]*overflow-x-clip[^"]*">/.test(layout),
   'layout: SidebarInset must clip its own content',
 );
 assert.ok(

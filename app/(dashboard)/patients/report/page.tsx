@@ -16,9 +16,9 @@ import Link from 'next/link';
 import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useTheme } from 'next-themes';
 import { format } from 'date-fns';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, Channel } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
-import { ArrowLeft, FileDown, Filter, Loader2, Mail, Printer } from 'lucide-react';
+import { ArrowLeft, FileDown, FileText, Filter, Loader2, Mail, Printer } from 'lucide-react';
 import type { Patient } from '@/types/patient';
 import { consentStatus, ConsentScopeLabels } from '@/types/patient';
 import { BodyPartLabels, BODY_PARTS, bodyPartSurfaceLabel, type BodyPart, type Laterality, type Pinpoint } from '@/types/body-part';
@@ -38,6 +38,13 @@ import { EmailComposeDialog } from '@/components/patient/email-compose-dialog';
 import { useBranding } from '@/components/branding-boot';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { toast } from 'sonner';
 
 interface ReportPhoto {
@@ -56,6 +63,16 @@ interface ReportPhoto {
   clinicalNotes: string | null;
   /** Lesion series; photos sharing one are kept contiguous under a heading. */
   lesionGroup: string | null;
+}
+
+/** Progress pings from the Rust renderer while it builds the PDF. */
+interface ReportProgress {
+  /** Photos fully prepared so far. */
+  done: number;
+  total: number;
+  /** "photos" = reading/decrypting, "render" = laying out pages, "handoff" =
+      email draft only — the mail client is opening, hide the dialog. */
+  stage: 'photos' | 'render' | 'handoff';
 }
 
 /** "Left hand" — side prefixed onto the display label for paired regions. */
@@ -119,6 +136,8 @@ function ReportView() {
   const [isLoading, setIsLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDrafting, setIsDrafting] = useState(false);
+  // Live progress from the Rust renderer; non-null shows the busy dialog.
+  const [progress, setProgress] = useState<ReportProgress | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
   const [emailOpen, setEmailOpen] = useState(false);
   // Created on first open from the default template, then kept: a clinician
@@ -176,9 +195,22 @@ function ReportView() {
           .sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime());
         const ordered = orderReportPhotos(recent);
         const paths = await photoService.getActivePhotoFilePaths(patientId);
+        // The preview loop is the long wait (a decrypt invoke + full-size
+        // base64 per photo), so the busy dialog starts here — the PDF render
+        // later only adds a few seconds on top. `done` counts completed
+        // photos; the dialog shows the one being processed (done + 1).
+        // Guarded: a stale effect run (filter change, StrictMode remount)
+        // must not re-open the dialog after the fresh run cleared it, and a
+        // photo-less patient must not flash "0 of 0".
+        if (!cancelled && ordered.length > 0) {
+          setProgress({ done: 0, total: ordered.length, stage: 'photos' });
+        }
         const loaded: ReportPhoto[] = [];
         const bad: string[] = [];
         for (const r of ordered) {
+          if (!cancelled) {
+            setProgress({ done: loaded.length + bad.length, total: ordered.length, stage: 'photos' });
+          }
           const path = paths.get(r.id);
           if (!path) {
             bad.push(r.id);
@@ -220,7 +252,10 @@ function ReportView() {
       } catch {
         if (!cancelled) toast.error('Failed to load report');
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+          setProgress(null);
+        }
       }
     }
     void load();
@@ -269,6 +304,20 @@ function ReportView() {
     }
     return counts;
   }, [photos]);
+
+  /** Progress channel for a report render; "handoff" clears the dialog
+   *  because the email handoff blocks the invoke until the mail client is
+   *  closed — the dialog must not claim to render then. `alive` filters a
+   *  ping that could land after the invoke settled (two overlapping
+   *  renders, or an IPC race): without it the non-dismissable dialog would
+   *  re-open with nothing left to close it. */
+  function makeProgressChannel(alive: { current: boolean }) {
+    const channel = new Channel<ReportProgress>();
+    channel.onmessage = (p) => {
+      if (alive.current) setProgress(p.stage === 'handoff' ? null : p);
+    };
+    return channel;
+  }
 
   /** The shared report payload for Save PDF and the email draft — same
    *  renderer on the Rust side, so both produce identical PDFs. */
@@ -327,9 +376,12 @@ function ReportView() {
     if (!target) return; // cancelled
 
     setIsGenerating(true);
+    setProgress({ done: 0, total: photos.length, stage: 'photos' });
+    const alive = { current: true };
     try {
       const outcome = await invoke<{ pageCount: number }>('generate_case_report', {
         request: buildReportRequest(target),
+        onProgress: makeProgressChannel(alive),
       });
       void auditService.record('photo.export', {
         entityType: 'patient',
@@ -351,7 +403,9 @@ function ReportView() {
     } catch (error) {
       toast.error(errorText(error), { duration: 8000 });
     } finally {
+      alive.current = false;
       setIsGenerating(false);
+      setProgress(null);
     }
   }
 
@@ -385,6 +439,8 @@ function ReportView() {
     if (platform !== 'windows' && platform !== 'macos') return;
 
     setIsDrafting(true);
+    setProgress({ done: 0, total: photos.length, stage: 'photos' });
+    const alive = { current: true };
     try {
       const outcome = await invoke<{ pageCount: number; handoff?: string | null }>(
         'email_case_report',
@@ -392,6 +448,7 @@ function ReportView() {
           request: buildReportRequest(''),
           recipient: draft.recipient.trim() || null,
           custom: { subject: draft.subject, bodyHtml: draft.bodyHtml },
+          onProgress: makeProgressChannel(alive),
         }
       );
       setEmailOpen(false);
@@ -470,24 +527,71 @@ function ReportView() {
         description: 'You can still use Save PDF and attach the file yourself.',
       });
     } finally {
+      alive.current = false;
       setIsDrafting(false);
+      setProgress(null);
     }
   }
 
+  // Busy dialog for every report-preparation wait: the preview loop (the
+  // long one — a decrypt invoke + full-size base64 per photo) and the Rust
+  // PDF render. Rendered in both the skeleton and the loaded page, since the
+  // preview loop runs while the skeleton is up. Non-dismissable (nothing to
+  // cancel); mounted after the compose dialog so it stacks on top while an
+  // email draft renders, and gone once the mail client takes over (stage
+  // "handoff").
+  const busyDialog = (
+    <Dialog open={progress !== null} onOpenChange={() => { /* busy — not dismissable */ }}>
+      <DialogContent showCloseButton={false} className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileText className="size-4" />
+            Creating the report
+          </DialogTitle>
+          <DialogDescription>The PDF is created on this device only.</DialogDescription>
+        </DialogHeader>
+        {progress?.stage === 'photos' ? (
+          <div className="space-y-2">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Preparing photos {Math.min(progress.done + 1, progress.total)} of{' '}
+              {progress.total}…
+            </p>
+            <div className="h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Laying out the pages…
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+
   if (isLoading) {
     return (
-      <div className="container mx-auto max-w-4xl px-4 py-8 md:px-6 md:py-10">
-        <Skeleton className="h-9 w-56" />
-        <Skeleton className="mt-2 h-4 w-80" />
-        <Skeleton className="mt-8 h-64 w-full" />
-      </div>
+      <>
+        <div className="container mx-auto max-w-4xl px-4 py-8 md:px-6 md:py-10">
+          <Skeleton className="h-9 w-56" />
+          <Skeleton className="mt-2 h-4 w-80" />
+          <Skeleton className="mt-8 h-64 w-full" />
+        </div>
+        {busyDialog}
+      </>
     );
   }
 
   if (!patient) return null;
 
   return (
-    <div className="print-page container mx-auto max-w-4xl px-4 py-8 md:px-6 md:py-10">
+    <>
+      <div className="print-page container mx-auto max-w-4xl px-4 py-8 md:px-6 md:py-10">
       <div className="print-hidden mb-6 flex flex-wrap items-center gap-2">
         <Button
           variant="ghost"
@@ -736,7 +840,9 @@ function ReportView() {
           platform={platform}
         />
       )}
-    </div>
+      </div>
+      {busyDialog}
+    </>
   );
 }
 

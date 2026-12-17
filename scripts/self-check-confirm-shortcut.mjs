@@ -40,6 +40,7 @@ const EXPECTED = [
   'components/settings/storage-cleanup-dialog.tsx',
   'components/settings/patient-access-panel.tsx',
   'components/photo/import-photos-dialog.tsx',
+  'components/photo/photo-bulk-actions.tsx',
   'components/photo/photo-move-dialog.tsx',
   'components/licence/licence-activation-dialog.tsx',
   'components/companion/phone-link-dialog.tsx',

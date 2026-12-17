@@ -9,10 +9,14 @@
 //  - the per-move delta only announces changes against the last announced
 //    in-band set (no re-toggling on every move);
 //  - tiles the band swept back out are returned to the pre-band selection.
+// And the Shift-click range maths (rangeSelectIds):
+//  - the inclusive run between anchor and target in display order, both ways;
+//  - a missing end (no anchor, either id not in the rendered set) falls back
+//    to the target alone.
 // Fails loudly (non-zero exit) if any invariant breaks.
 
 import assert from 'node:assert/strict';
-import { marqueeDelta, marqueeRect, rectsIntersect } from '../lib/utils/box-select.ts';
+import { marqueeDelta, marqueeRect, rangeSelectIds, rectsIntersect } from '../lib/utils/box-select.ts';
 
 // ---- the band rect is positive for a backwards drag too ----
 
@@ -71,4 +75,21 @@ import { marqueeDelta, marqueeRect, rectsIntersect } from '../lib/utils/box-sele
   assert.deepEqual(lost, ['b']);
 }
 
-console.log('box-select: band rect, intersection and per-move delta pinned');
+// ---- Shift-click ranges: inclusive run in display order, both directions ----
+
+{
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(rangeSelectIds(ids, 'b', 'd'), ['b', 'c', 'd']);
+  // backwards pick anchors the later tile
+  assert.deepEqual(rangeSelectIds(ids, 'd', 'b'), ['b', 'c', 'd']);
+  // anchor === target selects just the target
+  assert.deepEqual(rangeSelectIds(ids, 'c', 'c'), ['c']);
+  // no anchor yet (first shift-click) → target alone
+  assert.deepEqual(rangeSelectIds(ids, null, 'd'), ['d']);
+  // anchor missing from the current (filtered) set → target alone
+  assert.deepEqual(rangeSelectIds(ids, 'zz', 'a'), ['a']);
+  // target missing → nothing to add
+  assert.deepEqual(rangeSelectIds(ids, 'b', 'zz'), []);
+}
+
+console.log('box-select: band rect, intersection, per-move delta and shift ranges pinned');

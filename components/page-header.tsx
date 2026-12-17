@@ -21,8 +21,11 @@ interface PageHeaderProps {
 }
 
 export function PageHeader({ title, description, status, actions, className }: PageHeaderProps) {
+  // flex-wrap lets the action row drop below the title block on tight or
+  // high-scale windows instead of squeezing the greeting column beside the
+  // buttons (measured at the 900px window floor).
   return (
-    <div className={cn('mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between', className)}>
+    <div className={cn('mb-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
       <div className="min-w-0 space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         {description && (

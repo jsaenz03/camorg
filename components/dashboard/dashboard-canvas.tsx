@@ -325,7 +325,8 @@ export function DashboardCanvas({
             Restore default
           </Button>
           <p className="text-xs text-muted-foreground">
-            Drag widgets to reorder — changes save automatically.
+            Drag widgets to reorder — changes save automatically. Press Escape
+            or select Done to finish.
           </p>
         </div>
       )}

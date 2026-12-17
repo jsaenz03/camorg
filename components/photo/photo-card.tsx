@@ -99,6 +99,10 @@ interface PhotoCardProps {
   isSelected?: boolean;
   showCheckbox?: boolean;
   onSelectionChange?: (selected: boolean) => void;
+  /** Shift-click: extend the selection across everything between the last
+      anchor and this tile. The gallery computes the range; the card only
+      reports the gesture (and skips opening the detail dialog). */
+  onRangeSelect?: () => void;
   /**
    * The gallery's current multi-select (⌘/Ctrl-click). Press-dragging a tile
    * that is part of it carries the whole selection onto the drop target;
@@ -126,6 +130,7 @@ export function PhotoCard({
   isSelected = false,
   showCheckbox = false,
   onSelectionChange,
+  onRangeSelect,
   selection,
   onSaved,
   onCompare,
@@ -320,6 +325,13 @@ export function PhotoCard({
     if (onSelectionChange && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       onSelectionChange(!isSelected);
+      return;
+    }
+    // Shift-click extends the selection to this tile (file-manager style);
+    // it must not also open the detail dialog.
+    if (onRangeSelect && e.shiftKey) {
+      e.preventDefault();
+      onRangeSelect();
       return;
     }
     if (showCheckbox && onSelectionChange) {

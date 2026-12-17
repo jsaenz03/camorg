@@ -38,6 +38,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { DropZone } from '@/components/ui/dropzone';
 
 const TIMEOUT_OPTIONS = [
   { label: '15 minutes', ms: 15 * 60 * 1000 },
@@ -215,6 +216,16 @@ export function AppSettingsPanel() {
     } finally {
       setLogoBusy(false);
     }
+  }
+
+  /** A dropped logo rides the same path as the picker; one image at a time. */
+  function handleLogoDrop(files: File[]) {
+    const file = files.find((f) => f.type.startsWith('image/'));
+    if (!file) {
+      toast.error(`${files[0]?.name ?? 'That file'}: use an image (PNG, JPG, WebP or SVG).`);
+      return;
+    }
+    void uploadLogo(file);
   }
 
   if (!initial) {
@@ -436,50 +447,57 @@ export function AppSettingsPanel() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border p-1">
-            {logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- inline data URL, nothing for next/image to optimise
-              <img src={logoUrl} alt="Business logo" className="max-h-full max-w-full object-contain" />
-            ) : (
-              <span className="text-xs text-muted-foreground">No logo</span>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="logo-file">Business logo</Label>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={logoBusy}
-                onClick={() => document.getElementById('logo-file')?.click()}
-              >
-                <ImagePlus className="size-4" aria-hidden /> {logoBusy ? 'Saving…' : 'Upload…'}
-              </Button>
-              {logoUrl && (
-                <Button type="button" size="sm" variant="ghost" disabled={logoBusy} onClick={() => void removeLogo()}>
-                  <Trash2 className="size-4" aria-hidden /> Remove
-                </Button>
+        <DropZone
+          onFiles={handleLogoDrop}
+          label="Drop a logo to upload it"
+          className="rounded-xl"
+          disabled={logoBusy}
+        >
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border p-1">
+              {logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- inline data URL, nothing for next/image to optimise
+                <img src={logoUrl} alt="Business logo" className="max-h-full max-w-full object-contain" />
+              ) : (
+                <span className="text-xs text-muted-foreground">No logo</span>
               )}
             </div>
-            <input
-              id="logo-file"
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f) void uploadLogo(f);
-              }}
-            />
-            <p className="text-xs text-muted-foreground">
-              Shown in the sidebar and on the sign-in screen. PNG, JPG, WebP or SVG,
-              shrunk to fit automatically.
-            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="logo-file">Business logo</Label>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={logoBusy}
+                  onClick={() => document.getElementById('logo-file')?.click()}
+                >
+                  <ImagePlus className="size-4" aria-hidden /> {logoBusy ? 'Saving…' : 'Upload…'}
+                </Button>
+                {logoUrl && (
+                  <Button type="button" size="sm" variant="ghost" disabled={logoBusy} onClick={() => void removeLogo()}>
+                    <Trash2 className="size-4" aria-hidden /> Remove
+                  </Button>
+                )}
+              </div>
+              <input
+                id="logo-file"
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void uploadLogo(f);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                Shown in the sidebar and on the sign-in screen. PNG, JPG, WebP or SVG,
+                shrunk to fit automatically — drag one onto this panel, or use Upload.
+              </p>
+            </div>
           </div>
-        </div>
+        </DropZone>
         <div className="flex flex-wrap items-end gap-4">
           <div className="space-y-1">
             <Label htmlFor="brand-primary">Primary — buttons, links, focus rings</Label>

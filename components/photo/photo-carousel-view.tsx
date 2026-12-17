@@ -1,0 +1,232 @@
+/**
+ * PhotoCarouselView
+ *
+ * The photos page's second layout, alongside the bento: big thumbnails on
+ * horizontal rows, chronological oldest → newest like the chronology strip
+ * but browsable — a click opens the photo detail dialog. The 16rem thumbnail
+ * size is deliberate: big enough to eyeball differences between neighbouring
+ * photos without opening compare. "Group by month" renders one row per month
+ * (newest month on top); ungrouped is one continuous strip whose rows are
+ * rendered in chunks that extend as you scroll right, so a long history
+ * doesn't export every thumbnail up front.
+ *
+ * Thumbnail metadata (review dot + capture date) mirrors the chronology
+ * strip, including the text alternative on the button so the review alert
+ * never rides on colour alone.
+ */
+
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { format } from 'date-fns';
+import { Loader2 } from 'lucide-react';
+import type { PhotoRecord } from '@/types/photo';
+import { bodyPartDisplayLabel } from '@/types/body-part';
+import { photoService } from '@/lib/services/photo-service';
+import { useBranding } from '@/components/branding-boot';
+import { photoReviewStatus } from '@/lib/utils/photo-review';
+import { formatCaptureDate } from '@/lib/utils/date-formatting';
+import { monthBuckets, sortOldestFirst } from '@/lib/photo/carousel-groups';
+import { cn } from '@/lib/utils';
+
+/** Thumbnails handed out per chunk in the ungrouped strip. */
+const CHUNK_SIZE = 48;
+
+interface PhotoCarouselViewProps {
+  photos: PhotoRecord[];
+  /** Clicking a thumbnail — the host opens the photo detail dialog on it. */
+  onPhotoClick: (photo: PhotoRecord) => void;
+  /** One row per month (newest on top) instead of one continuous strip. */
+  groupByMonth: boolean;
+  className?: string;
+}
+
+function CarouselThumb({
+  photo,
+  onOpen,
+  reviewNote,
+}: {
+  photo: PhotoRecord;
+  onOpen: (photo: PhotoRecord) => void;
+  /** " — Review overdue" / " — Review due" when the dot is coloured; the
+      text alternative so the alert never rides on colour alone. */
+  reviewNote?: string;
+}) {
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+
+  // Same thumbnail path as the bento tiles and strip thumbs (share the
+  // thumb cache).
+  useEffect(() => {
+    let mounted = true;
+    photoService
+      .exportPhotoAsDataUrl(photo.id, true)
+      .then((url) => {
+        if (mounted) setThumbUrl(url);
+      })
+      .catch(() => {
+        if (mounted) setThumbUrl(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [photo.id]);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(photo)}
+      title={`Open the photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)} captured ${formatCaptureDate(photo.capturedAt)}${reviewNote ?? ''}`}
+      aria-label={`Open the photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)} captured ${formatCaptureDate(photo.capturedAt)}${reviewNote ?? ''}`}
+      className="group relative size-64 shrink-0 overflow-hidden rounded-lg border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {thumbUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- data URL from the encrypted store, nothing for next/image to optimise
+        <img
+          src={thumbUrl}
+          alt=""
+          draggable={false}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        />
+      ) : (
+        <span className="flex h-full w-full items-center justify-center">
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        </span>
+      )}
+    </button>
+  );
+}
+
+function ReviewDot({ cue }: { cue: 'overdue' | 'due-soon' | 'none' }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'size-2 shrink-0 rounded-full border-2',
+        cue === 'overdue'
+          ? 'border-destructive bg-destructive'
+          : cue === 'due-soon'
+            ? 'border-amber-500 bg-amber-500'
+            : 'border-primary bg-background',
+      )}
+    />
+  );
+}
+
+export function PhotoCarouselView({
+  photos,
+  onPhotoClick,
+  groupByMonth,
+  className,
+}: PhotoCarouselViewProps) {
+  const { reviewWarningDays } = useBranding();
+
+  // Oldest → newest: the rows read left → right as the story unfolded
+  // (the same order the chronology strip uses).
+  const ordered = useMemo(() => sortOldestFirst(photos), [photos]);
+
+  // One row per calendar month, newest month on top (see carousel-groups).
+  const months = useMemo(() => monthBuckets(photos), [photos]);
+
+  // The ungrouped strip mounts its rows in chunks — the IntersectionObserver
+  // sentinel at the row's end extends the chunk as it scrolls into view.
+  const [chunkCount, setChunkCount] = useState(1);
+  const sentinelRef = useRef<HTMLLIElement | null>(null);
+  const visibleCount = Math.min(chunkCount * CHUNK_SIZE, ordered.length);
+
+  // A new photo set (filters changed) restarts the strip from its head.
+  useEffect(() => {
+    setChunkCount(1);
+  }, [photos]);
+
+  // The filter switch can shrink the row while the container stays scrolled
+  // — a stale scrollLeft would land mid-row or past the new end.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  }, [photos, groupByMonth]);
+
+  const canExtend = !groupByMonth && visibleCount < ordered.length;
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!canExtend || !sentinel) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setChunkCount((c) => c + 1);
+      }
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [canExtend]);
+
+  if (ordered.length === 0) return null;
+
+  const visible = ordered.slice(0, visibleCount);
+
+  const renderItems = (items: PhotoRecord[]) =>
+    items.map((photo) => {
+      // Same derivation and colours as the bento tile's review badge and
+      // the chronology strip's dot.
+      const reviewCue = photoReviewStatus(photo.reviewDueAt, {
+        warningDays: reviewWarningDays,
+      });
+      const reviewNote =
+        reviewCue === 'overdue'
+          ? ' — Review overdue'
+          : reviewCue === 'due-soon'
+            ? ' — Review due'
+            : '';
+      return (
+        <li key={photo.id} className="flex w-64 shrink-0 flex-col items-center gap-1.5">
+          <CarouselThumb photo={photo} onOpen={onPhotoClick} reviewNote={reviewNote} />
+          <span className="flex items-center gap-1.5">
+            <ReviewDot cue={reviewCue} />
+            <time
+              dateTime={format(photo.capturedAt, 'yyyy-MM-dd')}
+              title={formatCaptureDate(photo.capturedAt)}
+              className="whitespace-nowrap text-xs text-muted-foreground"
+            >
+              {format(photo.capturedAt, 'd/M/yy')}
+            </time>
+          </span>
+        </li>
+      );
+    });
+
+  return (
+    <div className={cn('space-y-6', className)}>
+      {groupByMonth ? (
+        months.map((month) => (
+          <section key={month.key}>
+            <h3 className="text-sm font-semibold">
+              {format(month.labelDate, 'MMMM yyyy')}{' '}
+              <span className="font-normal text-muted-foreground">
+                ({month.photos.length} {month.photos.length === 1 ? 'photo' : 'photos'})
+              </span>
+            </h3>
+            {/* py leaves room for focus rings: overflow-x clips vertically. */}
+            <div className="-mb-1.5 overflow-x-auto py-1.5">
+              <ol className="flex w-max items-start gap-3">{renderItems(month.photos)}</ol>
+            </div>
+          </section>
+        ))
+      ) : (
+        <section>
+          <div ref={scrollRef} className="-mb-1.5 overflow-x-auto py-1.5">
+            <ol className="flex w-max items-start gap-3">
+              {renderItems(visible)}
+              {canExtend && (
+                <li
+                  ref={sentinelRef}
+                  aria-hidden
+                  className="h-64 w-1 shrink-0"
+                />
+              )}
+            </ol>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

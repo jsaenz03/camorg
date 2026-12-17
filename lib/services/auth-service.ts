@@ -113,6 +113,8 @@ function parsePreferences(json: string): Clinician['preferences'] {
           : 'left',
       uiScale: sanitiseUiScale(parsed.uiScale),
       patientsView: parsed.patientsView === 'table' ? 'table' : 'grid',
+      photosView: parsed.photosView === 'carousel' ? 'carousel' : 'bento',
+      photosGroupByMonth: parsed.photosGroupByMonth === true,
       dashboardWidgets: Array.isArray(parsed.dashboardWidgets)
         ? parsed.dashboardWidgets.filter((w): w is string => typeof w === 'string')
         : null,
@@ -128,6 +130,8 @@ function parsePreferences(json: string): Clinician['preferences'] {
       navLayout: 'left',
       uiScale: 100,
       patientsView: 'grid',
+      photosView: 'bento',
+      photosGroupByMonth: false,
       dashboardWidgets: null,
     };
   }

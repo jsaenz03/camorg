@@ -181,6 +181,21 @@ export default function HomePage() {
     }
   }, [storedWidgets]);
 
+  // Escape accepts the layout (order persists on every change — same as Done).
+  // Bubble-phase + defaultPrevented guard: an Escape already claimed by an
+  // open menu/dialog closes that first, ours fires on the next press.
+  useEffect(() => {
+    if (!editing) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        setEditing(false);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing]);
+
   /** Persist a layout change (null = follow the default layout again). */
   async function saveWidgets(next: DashboardWidgetId[] | null) {
     const resolved = next === null ? [...DEFAULT_DASHBOARD_WIDGETS] : next;

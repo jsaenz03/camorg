@@ -77,6 +77,30 @@ class ResultFileService {
    * soft-deleted photo is refused (restore it first, like annotating).
    */
   async upload(photoId: string, pickedPath: string): Promise<ResultFileRecord> {
+    const originalName = baseName(pickedPath);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await readFile(pickedPath));
+    } catch {
+      throw new ValidationError(
+        'Camog couldn’t read that file. Pick it again from the file dialog.',
+      );
+    }
+    return this.store(photoId, bytes, originalName);
+  }
+
+  /** Same pipeline for a browser File dropped onto the attachments section. */
+  async uploadFile(photoId: string, file: File): Promise<ResultFileRecord> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return this.store(photoId, bytes, file.name);
+  }
+
+  /** Shared upload pipeline: checks, encrypt, write, insert, audit. */
+  private async store(
+    photoId: string,
+    bytes: Uint8Array,
+    originalName: string,
+  ): Promise<ResultFileRecord> {
     await ensureWritable();
     const db = await getDB();
     const rows = await db.select<Record<string, unknown>[]>(
@@ -90,20 +114,10 @@ class ResultFileService {
     const patientId = rows[0].patient_id as string;
     await accessService.assertCanManagePatient(patientId);
 
-    const originalName = baseName(pickedPath);
     const resolved = resolveResultFileType(originalName);
     if (!resolved) {
       throw new ValidationError(
         'That file type isn’t supported. Use PDF, RTF, a document, or an image.',
-      );
-    }
-
-    let bytes: Uint8Array;
-    try {
-      bytes = new Uint8Array(await readFile(pickedPath));
-    } catch {
-      throw new ValidationError(
-        'Camog couldn’t read that file. Pick it again from the file dialog.',
       );
     }
     if (bytes.byteLength === 0) {

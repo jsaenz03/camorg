@@ -32,11 +32,13 @@ import {
   IMPORT_MAX_BYTES,
   IMPORT_PICKER_EXTENSIONS,
   captureDateFor,
+  classifyDroppedFile,
   classifyPickedFile,
   partitionByExisting,
 } from '@/lib/photo/import-utils';
 import type { ImportCandidate, ImportOptions } from '@/lib/photo/import-utils';
 import { Button } from '@/components/ui/button';
+import { DropZone } from '@/components/ui/dropzone';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
@@ -166,6 +168,26 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
     setCandidates(next);
   }
 
+  /** Dropped files enter the same candidate list as the picker; unsupported
+   *  ones are named so the drop never looks silently ignored. */
+  function handleDrop(files: File[]) {
+    const next: ImportCandidate[] = [];
+    const rejected: string[] = [];
+    for (const file of files) {
+      const candidate = classifyDroppedFile(file);
+      if (candidate) next.push(candidate);
+      else rejected.push(file.name);
+    }
+    if (rejected.length > 0) {
+      toast.error(
+        `Skipped ${rejected.join(', ')} — Camog imports JPG, PNG, WebP or HEIC images.`,
+      );
+    }
+    if (next.length === 0) return;
+    next.sort((a, b) => a.name.localeCompare(b.name));
+    setCandidates(next);
+  }
+
   async function runImport() {
     if (patientId === '') return;
     setPhase('importing');
@@ -196,7 +218,10 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
     let ok = 0;
     for (const candidate of toImport) {
       try {
-        const bytes = await readFile(candidate.path);
+        // Dropped files carry their bytes; picked paths read off disk.
+        const bytes = candidate.file
+          ? new Uint8Array(await candidate.file.arrayBuffer())
+          : await readFile(candidate.path);
         const file = new File([bytes], candidate.name, {
           type: candidate.mimeType,
           lastModified: candidate.modifiedMs,
@@ -268,30 +293,39 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
           <ScrollArea className="min-h-0">
             <div className="px-4">
         {phase === 'setup' && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" onClick={() => void pickFiles()}>
-                  <FolderOpen className="size-4" />
-                  Choose files…
-                </Button>
-                <Button variant="outline" className="flex-1" onClick={() => void pickFolder()}>
-                  <FolderOpen className="size-4" />
-                  Choose folder…
-                </Button>
-              </div>
-              {candidates.length > 0 && (
+          <DropZone
+            onFiles={handleDrop}
+            label="Drop images to import them"
+            className="rounded-xl"
+          >
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => void pickFiles()}>
+                    <FolderOpen className="size-4" />
+                    Choose files…
+                  </Button>
+                  <Button variant="outline" className="flex-1" onClick={() => void pickFolder()}>
+                    <FolderOpen className="size-4" />
+                    Choose folder…
+                  </Button>
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  {candidates.length} file{candidates.length === 1 ? '' : 's'} selected
+                  {candidates.length > 0
+                    ? `${candidates.length} file${candidates.length === 1 ? '' : 's'} selected`
+                    : 'Or drag image files anywhere onto this panel.'}
                   {candidates.length - importable.length > 0 &&
                     ` · ${candidates.length - importable.length} over ${formatBytes(IMPORT_MAX_BYTES)} (excluded)`}
                 </p>
-              )}
+              </div>
               {candidates.length > 0 && (
                 <ScrollArea className="h-40 rounded-md border p-2">
                   <ul className="space-y-1.5">
                     {candidates.map((c) => (
-                      <li key={c.path} className="flex items-center justify-between gap-2 text-xs">
+                      <li
+                        key={c.path || c.name}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
                         <span className="min-w-0 truncate" title={c.name}>
                           {c.name}
                         </span>
@@ -310,94 +344,93 @@ export function ImportPhotosDialog({ open, onOpenChange, onImported }: ImportPho
                   </ul>
                 </ScrollArea>
               )}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Patient</label>
-                <Select
-                  value={patientId}
-                  onValueChange={(v) => {
-                    // The list refreshes itself through the attention event
-                    // patient creation fires, so the new record appears in
-                    // place and is picked up for the batch.
-                    if (v === ADD_NEW_PATIENT) {
-                      setAddOpen(true);
-                      return;
-                    }
-                    setPatientId(v);
-                  }}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select patient" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {patients.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={ADD_NEW_PATIENT}>
-                      + Add new patient…
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1">
-                  <label className="text-xs font-medium text-muted-foreground">Body part</label>
-                  <HintTooltip label="import body part">
-                    Optional — when set, it applies to every imported photo.
-                    Photos without one read as Unspecified until you tag them,
-                    or link them into a series and they take the other
-                    photo&rsquo;s location.
-                  </HintTooltip>
-                </div>
-                <Select
-                  value={bodyPart}
-                  onValueChange={(v) => setBodyPart(v as BodyPart)}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select body part" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {BODY_PARTS.map((part) => (
-                      <SelectItem key={part} value={part}>
-                        {BodyPartLabels[part]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Capture date</label>
-                <Select value={dateMode} onValueChange={(v) => setDateMode(v as 'file' | 'custom')}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="file">Each file&rsquo;s modified date</SelectItem>
-                    <SelectItem value="custom">One date for all</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {dateMode === 'custom' && (
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted-foreground">Date</label>
-                  <input
-                    type="date"
-                    className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
-                    value={customDate}
-                    max={format(new Date(), 'yyyy-MM-dd')}
-                    onChange={(e) => setCustomDate(e.target.value)}
-                  />
+                  <label className="text-xs font-medium text-muted-foreground">Patient</label>
+                  <Select
+                    value={patientId}
+                    onValueChange={(v) => {
+                      // The list refreshes itself through the attention event
+                      // patient creation fires, so the new record appears in
+                      // place and is picked up for the batch.
+                      if (v === ADD_NEW_PATIENT) {
+                        setAddOpen(true);
+                        return;
+                      }
+                      setPatientId(v);
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select patient" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patients.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={ADD_NEW_PATIENT}>
+                        + Add new patient…
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
-              )}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1">
+                    <label className="text-xs font-medium text-muted-foreground">Body part</label>
+                    <HintTooltip label="import body part">
+                      Optional — when set, it applies to every imported photo.
+                      Photos without one read as Unspecified until you tag them,
+                      or link them into a series and they take the other
+                      photo&rsquo;s location.
+                    </HintTooltip>
+                  </div>
+                  <Select
+                    value={bodyPart}
+                    onValueChange={(v) => setBodyPart(v as BodyPart)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select body part" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BODY_PARTS.map((part) => (
+                        <SelectItem key={part} value={part}>
+                          {BodyPartLabels[part]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Capture date</label>
+                  <Select value={dateMode} onValueChange={(v) => setDateMode(v as 'file' | 'custom')}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="file">Each file&rsquo;s modified date</SelectItem>
+                      <SelectItem value="custom">One date for all</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {dateMode === 'custom' && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Date</label>
+                    <input
+                      type="date"
+                      className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs"
+                      value={customDate}
+                      max={format(new Date(), 'yyyy-MM-dd')}
+                      onChange={(e) => setCustomDate(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          </DropZone>
         )}
 
         {phase === 'importing' && (

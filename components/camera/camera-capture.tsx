@@ -21,6 +21,7 @@ import { cameraFailure } from '@/lib/photo/camera-failure';
 import { UPLOAD_MIME_TYPES, uploadRejection, fileToCapturedPhoto } from '@/lib/photo/captured-file';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { DropZone } from '@/components/ui/dropzone';
 import {
   Select,
   SelectContent,
@@ -194,12 +195,12 @@ export function CameraCapture({
   };
 
   /**
-   * A file picked from disk enters the same review form as a capture — the
-   * fallback when no camera (built-in or phone) is available.
+   * A file picked from disk (or dropped on the card) enters the same review
+   * form as a capture — the fallback when no camera (built-in or phone) is
+   * available. Only the first dropped file is used; the flow reviews one
+   * photo at a time.
    */
-  const handleUploadChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = '';
+  const handleFiles = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
     const reject = uploadRejection(file);
@@ -231,7 +232,11 @@ export function CameraCapture({
       ref={uploadInputRef}
       type="file"
       accept={UPLOAD_MIME_TYPES.join(',')}
-      onChange={(event) => void handleUploadChange(event)}
+      onChange={(event) => {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = '';
+        void handleFiles(files);
+      }}
       hidden
     />
   );
@@ -248,27 +253,38 @@ export function CameraCapture({
     </Button>
   );
 
+  // Every state that shows the upload button also accepts a drop; the card
+  // is the target so the picker and the dropzone stay one affordance.
+  const dropZoneProps = {
+    onFiles: (files: File[]) => void handleFiles(files),
+    label: 'Drop a photo to review it',
+    className: 'rounded-xl',
+    disabled: isUploading,
+  };
+
   /**
    * Render phone-camera pairing (takes precedence over local camera states)
    */
   if (phoneMode) {
     return (
-      <Card className="p-6">
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-semibold">Phone camera</h3>
-            <div className="flex items-center gap-1">
-              {uploadButton}
-              <Button variant="ghost" size="sm" onClick={handleUseBuiltInCamera}>
-                <Camera className="size-4" />
-                Use built-in camera
-              </Button>
+      <DropZone {...dropZoneProps}>
+        <Card className="p-6">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-semibold">Phone camera</h3>
+              <div className="flex items-center gap-1">
+                {uploadButton}
+                <Button variant="ghost" size="sm" onClick={handleUseBuiltInCamera}>
+                  <Camera className="size-4" />
+                  Use built-in camera
+                </Button>
+              </div>
             </div>
+            <PhoneCameraPanel />
           </div>
-          <PhoneCameraPanel />
-        </div>
-        {uploadPicker}
-      </Card>
+          {uploadPicker}
+        </Card>
+      </DropZone>
     );
   }
 
@@ -278,25 +294,27 @@ export function CameraCapture({
    */
   if (isLoading && !stream) {
     return (
-      <Card className="p-6">
-        <div className="text-center space-y-4">
-          <h3 className="text-lg font-semibold">Starting camera…</h3>
-          <div className="flex justify-center">
-            <Loader2 className="size-12 animate-spin text-muted-foreground" />
+      <DropZone {...dropZoneProps}>
+        <Card className="p-6">
+          <div className="text-center space-y-4">
+            <h3 className="text-lg font-semibold">Starting camera…</h3>
+            <div className="flex justify-center">
+              <Loader2 className="size-12 animate-spin text-muted-foreground" />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Allow camera access if your system asks
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="secondary" onClick={handleUsePhoneCamera}>
+                <Smartphone className="size-4" />
+                Use phone camera
+              </Button>
+              {uploadButton}
+            </div>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Allow camera access if your system asks
-          </p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button variant="secondary" onClick={handleUsePhoneCamera}>
-              <Smartphone className="size-4" />
-              Use phone camera
-            </Button>
-            {uploadButton}
-          </div>
-        </div>
-        {uploadPicker}
-      </Card>
+          {uploadPicker}
+        </Card>
+      </DropZone>
     );
   }
 
@@ -313,35 +331,37 @@ export function CameraCapture({
    */
   if (!stream && (error || accessDenied)) {
     return (
-      <Card className="p-6">
-        <div className="text-center space-y-4">
-          <h3 className="text-lg font-semibold text-destructive">{failure.title}</h3>
-          <p className="text-sm text-muted-foreground">{failure.message}</p>
-          {accessDenied && (
-            <div className="bg-muted p-4 rounded-md text-left text-sm space-y-2">
-              <p className="font-medium">To enable it:</p>
-              <ol className="list-decimal list-inside space-y-1">
-                <li>Open your system privacy settings (Windows: Settings → Privacy &amp; security → Camera; macOS: System Settings → Privacy &amp; Security → Camera)</li>
-                <li>Allow camera access for Camog</li>
-                <li>Come back here and reload Camog</li>
-              </ol>
-            </div>
-          )}
-          <div className="flex flex-wrap justify-center gap-2">
-            {accessDenied ? (
-              <Button variant="outline" onClick={() => window.location.reload()}>Reload Camog</Button>
-            ) : (
-              <Button variant="outline" onClick={restartCamera}>Try again</Button>
+      <DropZone {...dropZoneProps}>
+        <Card className="p-6">
+          <div className="text-center space-y-4">
+            <h3 className="text-lg font-semibold text-destructive">{failure.title}</h3>
+            <p className="text-sm text-muted-foreground">{failure.message}</p>
+            {accessDenied && (
+              <div className="bg-muted p-4 rounded-md text-left text-sm space-y-2">
+                <p className="font-medium">To enable it:</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Open your system privacy settings (Windows: Settings → Privacy &amp; security → Camera; macOS: System Settings → Privacy &amp; Security → Camera)</li>
+                  <li>Allow camera access for Camog</li>
+                  <li>Come back here and reload Camog</li>
+                </ol>
+              </div>
             )}
-            <Button variant="secondary" onClick={handleUsePhoneCamera}>
-              <Smartphone className="size-4" />
-              Use phone camera
-            </Button>
-            {uploadButton}
+            <div className="flex flex-wrap justify-center gap-2">
+              {accessDenied ? (
+                <Button variant="outline" onClick={() => window.location.reload()}>Reload Camog</Button>
+              ) : (
+                <Button variant="outline" onClick={restartCamera}>Try again</Button>
+              )}
+              <Button variant="secondary" onClick={handleUsePhoneCamera}>
+                <Smartphone className="size-4" />
+                Use phone camera
+              </Button>
+              {uploadButton}
+            </div>
           </div>
-        </div>
-        {uploadPicker}
-      </Card>
+          {uploadPicker}
+        </Card>
+      </DropZone>
     );
   }
 

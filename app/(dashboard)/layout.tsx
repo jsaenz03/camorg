@@ -205,8 +205,20 @@ export default function DashboardLayout({
               Chromium collapses empty fixed-width flex items (the sidebar
               gap) when the flex container itself clips. With the inset
               clipping, nothing overflows the document sideways and the fixed
-              sidebar can never be overlaid by horizontally-scrolled chrome. */}
-          <SidebarInset className="overflow-x-clip">
+              sidebar can never be overlaid by horizontally-scrolled chrome.
+              min-w-0 is load-bearing: with overflow-x: clip alone the
+              automatic flex minimum stays content-based (measured at the
+              900px window floor), so a wide child pushed the whole inset
+              97px out of the window — silently clipped by the html rule.
+              With min-w-0 the inset shrinks to the space it actually has,
+              and main below becomes the horizontal fallback: content that
+              cannot wrap or shrink (data-driven widths, zoomed UI) scrolls
+              sideways inside main instead of leaving the window. The
+              scrollbar is invisible (globals.css hides them all), vertical
+              scrolling stays on the document (main's height is unconstrained,
+              so it never overflows vertically), and the sticky top bar and
+              banners sit above main in the inset, so they never slide. */}
+          <SidebarInset className="min-w-0 overflow-x-clip">
             {/* Banner wrappers are display:contents on screen (invisible to
                 the flex column) and print-hidden on paper. */}
             <div className="contents print-hidden">
@@ -240,7 +252,12 @@ export default function DashboardLayout({
                 )}
               </header>
             )}
-            <main className="flex-1">{children}</main>
+            {/* A div, not a <main>: SidebarInset already renders the page's
+                one main landmark, and this element carries the horizontal
+                fallback scroller (tests hook [data-slot="page-scroll"]). */}
+            <div data-slot="page-scroll" className="min-w-0 flex-1 overflow-x-auto">
+              {children}
+            </div>
           </SidebarInset>
           <CaptureHost />
         </CompanionProvider>

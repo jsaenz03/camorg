@@ -8,7 +8,7 @@
  * bento grid of all photos. Clicking a photo opens the detail dialog.
  */
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { Images, FilterX, Camera, Upload } from 'lucide-react';
 import { useAllPhotos } from '@/lib/hooks/use-all-photos';
 import { usePatients } from '@/lib/hooks/use-patients';
@@ -18,9 +18,11 @@ import { BODY_PARTS, BodyPartLabels } from '@/types/body-part';
 import type { BodyPart } from '@/types/body-part';
 import type { PhotoRecord } from '@/types/photo';
 import { startOfDay, endOfDay } from 'date-fns';
+import { rangeSelectIds } from '@/lib/utils/box-select';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState } from '@/components/empty-state';
 import { PhotoBento } from '@/components/photo/photo-bento';
+import { PhotoBulkActions } from '@/components/photo/photo-bulk-actions';
 import { PhotoDetailDialog } from '@/components/photo/photo-detail-dialog';
 import { ImportPhotosDialog } from '@/components/photo/import-photos-dialog';
 import { Button } from '@/components/ui/button';
@@ -50,6 +52,8 @@ export default function PhotosPage() {
   // patient timeline). Resolved against the rendered page so photos that
   // scroll out via pagination drop out of the carry.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  // The last-picked tile — Shift-click extends the selection from here.
+  const anchorIdRef = useRef<string | null>(null);
 
   // Filters run server-side (SQL) with the access scope, so the grid shows
   // the true filtered set instead of a client-side subset of the newest 500.
@@ -101,6 +105,7 @@ export default function PhotosPage() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         setSelectedIds(new Set());
+        anchorIdRef.current = null;
         e.preventDefault();
         // The last ⌘/Ctrl-clicked tile keeps focus after the clear, and
         // Chromium paints its :focus-visible ring from the Escape keydown
@@ -117,10 +122,30 @@ export default function PhotosPage() {
   }, [selectedIds.size]);
 
   function toggleSelected(id: string, selected: boolean) {
+    // The anchor follows the last tile picked (⌘/Ctrl-click, band sweep), so
+    // the next Shift-click extends from there; losing the anchor tile drops it.
+    anchorIdRef.current = selected ? id : anchorIdRef.current === id ? null : anchorIdRef.current;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (selected) next.add(id);
       else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Shift-click: select everything from the anchor to this tile (display
+      order), unioned on top of the selection, then re-anchor here. */
+  function handleRangeSelect(photo: PhotoRecord) {
+    const range = rangeSelectIds(
+      photos.map((p) => p.id),
+      anchorIdRef.current,
+      photo.id,
+    );
+    anchorIdRef.current = photo.id;
+    if (range.length === 0) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of range) next.add(id);
       return next;
     });
   }
@@ -330,13 +355,22 @@ export default function PhotosPage() {
                 onPhotoClick={handlePhotoClick}
                 selection={selection}
                 onSelectionChange={(photo, selected) => toggleSelected(photo.id, selected)}
+                onRangeSelect={handleRangeSelect}
                 onSaved={() => setSelectedIds(new Set())}
               />
+              {selection.length > 0 && (
+                <PhotoBulkActions
+                  selection={selection}
+                  onClear={() => setSelectedIds(new Set())}
+                  onDeleted={() => void refresh()}
+                />
+              )}
               {photos.length > 1 && (
                 <p className="mt-3 text-xs text-muted-foreground">
-                  Tip: ⌘-click (Ctrl on Windows) photos — or Ctrl-drag a box over them — to select
-                  several, then drag one onto another to link them all as one series. Escape (or
-                  a click on empty space) clears the selection.
+                  Tip: ⌘-click (Ctrl on Windows) photos to select several — Shift-click a second
+                  photo to grab everything between, or Ctrl-drag a box — then drag one onto another
+                  to link them as one series, or Delete on the floating bar to remove them. Escape
+                  (or a click on empty space) clears the selection.
                 </p>
               )}
               {hasMore && (

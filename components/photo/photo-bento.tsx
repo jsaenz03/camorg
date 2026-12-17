@@ -36,6 +36,9 @@ interface PhotoBentoProps {
    */
   selection?: PhotoRecord[];
   onSelectionChange?: (photo: PhotoRecord, selected: boolean) => void;
+  /** Shift-click on a tile: extend the selection from the anchor. Fired with
+      the clicked photo; the owner computes the range against its own order. */
+  onRangeSelect?: (photo: PhotoRecord) => void;
   /** Fired after a link or unlink saves from a drag that started on a selected tile. */
   onSaved?: () => void;
   /** Compare affordance handed down to every tile's hover overlay. */
@@ -67,6 +70,7 @@ export function PhotoBento({
   onPhotoClick,
   selection,
   onSelectionChange,
+  onRangeSelect,
   onSaved,
   onCompare,
   featuredIndex = 0,
@@ -259,6 +263,7 @@ export function PhotoBento({
             onSelectionChange={
               onSelectionChange ? (selected) => onSelectionChange(photo, selected) : undefined
             }
+            onRangeSelect={onRangeSelect ? () => onRangeSelect(photo) : undefined}
             onSaved={onSaved}
             onCompare={onCompare ? () => onCompare(photo) : undefined}
             fillContainer

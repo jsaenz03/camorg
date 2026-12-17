@@ -66,6 +66,21 @@ for (const owner of ['components/photo/photo-timeline.tsx', 'app/(dashboard)/pho
   const src = readFileSync(new URL(`../${owner}`, import.meta.url), 'utf8');
   assert.match(src, CLAIM, `${owner} must claim the Escape it handles (preventDefault after the clear)`);
 }
+
+// 3b. Dashboard widget-reorder mode: Escape accepts the layout (same as
+//     Done — order persists on every change). It binds only while editing
+//     and uses the same claim protocol as the other page owners, so an
+//     Escape that closed a menu first never exits edit mode on the same press.
+const dash = readFileSync(new URL('../app/(dashboard)/page.tsx', import.meta.url), 'utf8');
+assert.match(dash, /if \(!editing\) return;/, 'the reorder Escape handler must bind only while editing');
+assert.match(dash, CLAIM, 'the reorder Escape must claim the event (preventDefault)');
+assert.match(
+  dash,
+  /window\.addEventListener\('keydown', onKey\)[\s\S]{0,120}removeEventListener\('keydown', onKey\)/,
+  'the reorder Escape listener must clean up on exit',
+);
+const canvas = readFileSync(new URL('../components/dashboard/dashboard-canvas.tsx', import.meta.url), 'utf8');
+assert.match(canvas, /Press Escape[\s\S]{0,60}Done to finish/, 'edit-mode footer must advertise the Escape shortcut');
 const detailDialog = readFileSync(new URL('../components/photo/photo-detail-dialog.tsx', import.meta.url), 'utf8');
 assert.match(
   detailDialog,
