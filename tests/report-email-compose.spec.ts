@@ -105,7 +105,9 @@ async function openReportPage(page: Page): Promise<void> {
 /** Opens the compose dialog and waits for the prefilled form. */
 async function openComposeDialog(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Email draft' }).click();
-  const dialog = page.locator('[role="dialog"]');
+  // Scoped by name: the report page also hosts the "Creating the report"
+  // progress modal, so a bare [role="dialog"] locator is ambiguous.
+  const dialog = page.getByRole('dialog', { name: 'Email case report' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Email case report');
 }
@@ -114,7 +116,7 @@ async function openComposeDialog(page: Page): Promise<void> {
 async function expectDialogFitsViewport(page: Page): Promise<void> {
   const vp = page.viewportSize();
   expect(vp).toBeTruthy();
-  const box = await page.locator('[role="dialog"]').boundingBox();
+  const box = await page.getByRole('dialog', { name: 'Email case report' }).boundingBox();
   expect(box).toBeTruthy();
   expect(box!.x).toBeGreaterThanOrEqual(-0.5);
   expect(box!.y).toBeGreaterThanOrEqual(-0.5);
@@ -167,7 +169,7 @@ test('compose dialog opens on Preview, prefills the draft and hands the custom w
   expect(emailCall!.args.request).toMatchObject({ patientName: 'Joe Sample' });
 
   // A successful handoff closes the dialog.
-  await expect(page.locator('[role="dialog"]')).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Email case report' })).toBeHidden();
 });
 
 test('cancelling keeps the clinician edits for the next attempt', async ({ page }) => {
@@ -176,7 +178,7 @@ test('cancelling keeps the clinician edits for the next attempt', async ({ page 
 
   await page.locator('#email-subject').fill('Kept across cancel');
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('[role="dialog"]')).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Email case report' })).toBeHidden();
 
   await page.getByRole('button', { name: 'Email draft' }).click();
   await expect(page.locator('#email-subject')).toHaveValue('Kept across cancel');
@@ -225,6 +227,6 @@ test('compose dialog stays usable and inside the viewport at any window size', a
     expect(frameBox!.height).toBeGreaterThan(0);
 
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.locator('[role="dialog"]')).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Email case report' })).toBeHidden();
   }
 });
