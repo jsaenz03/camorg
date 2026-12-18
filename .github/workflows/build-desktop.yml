@@ -176,6 +176,23 @@ jobs:
           APPLE_API_KEY_ID: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_API_ISSUER || '' }}
 
+      - name: Replace the release DMG with the stapled one
+        # On stable releases tauri-action uploads the DMG during its build
+        # step — BEFORE the staple step above runs — so the release would
+        # keep the unstapled bytes (every stable DMG since CI signing
+        # shipped, 0.16.0 included, shipped unstapled; edge DMGs are fine
+        # because they reach the edge release via the post-staple artifact
+        # upload below). Re-upload the stapled file over the asset.
+        if: matrix.platform == 'macos-latest' && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          DMG=$(find src-tauri/target/*/release/bundle/dmg -name '*.dmg' | head -1)
+          gh release upload "$GITHUB_REF_NAME" "$DMG" --clobber
+          echo "Replaced the release DMG with the stapled build."
+
       - name: Upload installers (build artifact)
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
