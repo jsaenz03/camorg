@@ -1,4 +1,5 @@
 import { BodyPart } from './body-part';
+import type { PhotoSort } from '@/lib/photo/photo-sort';
 
 /**
  * User role. Admin can manage users, invitations, and app settings.
@@ -53,6 +54,8 @@ export interface Clinician {
     photosView: 'bento' | 'carousel';
     /** Carousel view: one row per month instead of one continuous strip. */
     photosGroupByMonth: boolean;
+    /** Gallery order (bento + carousel rows): the toolbar's Sort control. */
+    photosSort: PhotoSort;
     /** Ordered dashboard widget ids; null = the default layout. Unknown ids
      *  (from a newer app version) are kept but ignored at render time. */
     dashboardWidgets: string[] | null;

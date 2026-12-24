@@ -13,6 +13,10 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+// Seven dashboard routes compile one after another against the dev server —
+// well past the 30s default on a loaded machine.
+test.setTimeout(120_000);
+
 declare global {
   interface Window {
     __TAURI_INTERNALS__: Record<string, unknown>;

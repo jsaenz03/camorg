@@ -2,8 +2,9 @@
  * PhotoCarouselView
  *
  * The photos page's second layout, alongside the bento: big thumbnails on
- * horizontal rows, chronological oldest → newest like the chronology strip
- * but browsable — a click opens the photo detail dialog. The 16rem thumbnail
+ * horizontal rows in the toolbar's chosen order (see photo-sort) — a click
+ * opens compare (the photo beside its predecessor, the same behaviour the
+ * chronology strip's thumbnails have in the bento view). The 16rem thumbnail
  * size is deliberate: big enough to eyeball differences between neighbouring
  * photos without opening compare. "Group by month" renders one row per month
  * (newest month on top); ungrouped is one continuous strip whose rows are
@@ -13,11 +14,21 @@
  * Thumbnail metadata (review dot + capture date) mirrors the chronology
  * strip, including the text alternative on the button so the review alert
  * never rides on colour alone.
+ *
+ * The rows carry their own scroll affordances (CarouselRow): press-and-drag
+ * scrubbing and a vertical wheel that scrolls the row while hovering it —
+ * without them a desktop mouse without a tilt wheel has no way in.
  */
 
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
 import type { PhotoRecord } from '@/types/photo';
@@ -26,15 +37,19 @@ import { photoService } from '@/lib/services/photo-service';
 import { useBranding } from '@/components/branding-boot';
 import { photoReviewStatus } from '@/lib/utils/photo-review';
 import { formatCaptureDate } from '@/lib/utils/date-formatting';
-import { monthBuckets, sortOldestFirst } from '@/lib/photo/carousel-groups';
+import { monthBuckets } from '@/lib/photo/carousel-groups';
+import { useScrubScroll } from '@/lib/hooks/use-scrub-scroll';
 import { cn } from '@/lib/utils';
 
 /** Thumbnails handed out per chunk in the ungrouped strip. */
 const CHUNK_SIZE = 48;
 
 interface PhotoCarouselViewProps {
+  /** Photos in their display order — the host sorts them (toolbar's Sort
+      control); the rows read left → right in exactly that order. */
   photos: PhotoRecord[];
-  /** Clicking a thumbnail — the host opens the photo detail dialog on it. */
+  /** Clicking a thumbnail — the host opens compare on the photo (it vs its
+      predecessor, routed through PhotoTimeline's compare handler). */
   onPhotoClick: (photo: PhotoRecord) => void;
   /** One row per month (newest on top) instead of one continuous strip. */
   groupByMonth: boolean;
@@ -75,8 +90,8 @@ function CarouselThumb({
     <button
       type="button"
       onClick={() => onOpen(photo)}
-      title={`Open the photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)} captured ${formatCaptureDate(photo.capturedAt)}${reviewNote ?? ''}`}
-      aria-label={`Open the photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)} captured ${formatCaptureDate(photo.capturedAt)}${reviewNote ?? ''}`}
+      title={`${formatCaptureDate(photo.capturedAt)} — compare with the previous photo${reviewNote ?? ''}`}
+      aria-label={`Compare the photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)} captured ${formatCaptureDate(photo.capturedAt)} with the previous one${reviewNote ?? ''}`}
       className="group relative size-64 shrink-0 overflow-hidden rounded-lg border bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {thumbUrl ? (
@@ -94,6 +109,35 @@ function CarouselThumb({
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * One horizontally scrollable row of thumbnails — the scroll affordances
+ * (drag scrubbing, wheel-on-hover) live in useScrubScroll, shared with the
+ * chronology strip.
+ */
+function CarouselRow({
+  resetKey,
+  children,
+}: {
+  /** Change → the row snaps back to its head (a filter switch can shrink
+      the strip, leaving a stale scrollLeft mid-row or past the end). */
+  resetKey?: unknown;
+  children: ReactNode;
+}) {
+  const { ref, onPointerDown, onClickCapture } = useScrubScroll({ resetKey });
+  return (
+    // py leaves room for focus rings: overflow-x clips vertically.
+    <div
+      ref={ref}
+      data-scrub-row
+      onPointerDown={onPointerDown}
+      onClickCapture={onClickCapture}
+      className="-mb-1.5 cursor-grab overflow-x-auto py-1.5"
+    >
+      {children}
+    </div>
   );
 }
 
@@ -121,12 +165,13 @@ export function PhotoCarouselView({
 }: PhotoCarouselViewProps) {
   const { reviewWarningDays } = useBranding();
 
-  // Oldest → newest: the rows read left → right as the story unfolded
-  // (the same order the chronology strip uses).
-  const ordered = useMemo(() => sortOldestFirst(photos), [photos]);
+  // The rows read left → right in the host's display order — the toolbar's
+  // Sort control picks it (capture date, date added, body part, series).
+  const ordered = photos;
 
-  // One row per calendar month, newest month on top (see carousel-groups).
-  const months = useMemo(() => monthBuckets(photos), [photos]);
+  // One row per calendar month, newest month on top; within a row the
+  // display order is kept (see carousel-groups).
+  const months = useMemo(() => monthBuckets(ordered), [ordered]);
 
   // The ungrouped strip mounts its rows in chunks — the IntersectionObserver
   // sentinel at the row's end extends the chunk as it scrolls into view.
@@ -138,13 +183,6 @@ export function PhotoCarouselView({
   useEffect(() => {
     setChunkCount(1);
   }, [photos]);
-
-  // The filter switch can shrink the row while the container stays scrolled
-  // — a stale scrollLeft would land mid-row or past the new end.
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-  }, [photos, groupByMonth]);
 
   const canExtend = !groupByMonth && visibleCount < ordered.length;
 
@@ -205,15 +243,14 @@ export function PhotoCarouselView({
                 ({month.photos.length} {month.photos.length === 1 ? 'photo' : 'photos'})
               </span>
             </h3>
-            {/* py leaves room for focus rings: overflow-x clips vertically. */}
-            <div className="-mb-1.5 overflow-x-auto py-1.5">
+            <CarouselRow>
               <ol className="flex w-max items-start gap-3">{renderItems(month.photos)}</ol>
-            </div>
+            </CarouselRow>
           </section>
         ))
       ) : (
         <section>
-          <div ref={scrollRef} className="-mb-1.5 overflow-x-auto py-1.5">
+          <CarouselRow resetKey={photos}>
             <ol className="flex w-max items-start gap-3">
               {renderItems(visible)}
               {canExtend && (
@@ -224,7 +261,7 @@ export function PhotoCarouselView({
                 />
               )}
             </ol>
-          </div>
+          </CarouselRow>
         </section>
       )}
     </div>

@@ -6,16 +6,19 @@
  * as query params — print/save/email all render whatever the report loaded),
  * so both places reduce photo records through this one function and a
  * print-out can never disagree with the grid it was filtered from.
+ *
+ * The series axis is set by clicking a bento stack (photo-stacks) — there
+ * is no series dropdown to mirror, but a stack-filtered grid must still
+ * print just that series.
  */
 
 import type { BodyPart } from '@/types/body-part';
 
 export interface TimelineFilter {
-  /** Lesion series name; null = all series. */
+  /** Lesion series name; null = all series. Set by clicking a bento stack
+      (the visual replacement for the old series dropdown) — the Report
+      carries it so a stack-filtered grid prints just that series. */
   series: string | null;
-  /** Only photos that belong to no lesion series ("not in a series"
-      option). Mutually exclusive with `series` by construction. */
-  unlinked: boolean;
   /** Body-part enum key; null = all body parts. */
   bodyPart: BodyPart | null;
   /** Attachment presence; 'all' = no constraint. */
@@ -26,7 +29,6 @@ export interface TimelineFilter {
 
 export const ALL_TIMELINE_FILTER: TimelineFilter = {
   series: null,
-  unlinked: false,
   bodyPart: null,
   attachments: 'all',
   date: null,
@@ -35,7 +37,6 @@ export const ALL_TIMELINE_FILTER: TimelineFilter = {
 export function isFilterActive(filter: TimelineFilter): boolean {
   return (
     filter.series !== null ||
-    filter.unlinked ||
     filter.bodyPart !== null ||
     filter.attachments !== 'all' ||
     filter.date !== null
@@ -63,7 +64,6 @@ export function applyTimelineFilter<
   return photos.filter((photo) => {
     if (filter.bodyPart !== null && photo.bodyPart !== filter.bodyPart) return false;
     if (filter.series !== null && photo.lesionGroup !== filter.series) return false;
-    if (filter.unlinked && photo.lesionGroup !== null) return false;
     if (
       filter.attachments !== 'all' &&
       (photo.attachmentCount > 0) !== (filter.attachments === 'with')

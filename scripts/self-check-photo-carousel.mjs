@@ -6,7 +6,8 @@
  * oldest→newest ordering, calendar-month bucketing (per year, never merged
  * across years), newest month on top. Source pins carry the parts that only
  * exist in the component/WebKit layer: the fixed-size thumb whose img keeps
- * a resolvable height, the chunked infinite scroll, and the DropZone
+ * a resolvable height, the chunked infinite scroll, the mouse-drag/wheel
+ * scroll affordances, and the DropZone
  * contract every upload dropzone leans on (depth counter, stopPropagation
  * so PhotoUpload's window-level drop can't double-fire, preventDefault so
  * drop can fire at all).
@@ -32,13 +33,18 @@ assert.equal(sortOldestFirst([]).length, 0, 'empty set sorts to empty');
 
 // 2. Bucketing: consecutive chronological photos share a calendar month;
 //    the same month across YEARS is a different bucket; newest month first.
-const buckets = monthBuckets([
-  photo('1', d('2026-03-28T10:00:00')),
-  photo('2', d('2026-03-02T09:00:00')), // older within March, bucket still March
-  photo('3', d('2026-04-01T10:00:00')),
-  photo('4', d('2025-03-15T10:00:00')), // March of the previous year
-  photo('5', d('2026-03-29T23:59:00')),
-]);
+//    Within a bucket the input order is kept (the caller sorts — photo-sort
+//    — and the rows read in that direction), so feed it sorted input the way
+//    the view does.
+const buckets = monthBuckets(
+  sortOldestFirst([
+    photo('1', d('2026-03-28T10:00:00')),
+    photo('2', d('2026-03-02T09:00:00')), // older within March, bucket still March
+    photo('3', d('2026-04-01T10:00:00')),
+    photo('4', d('2025-03-15T10:00:00')), // March of the previous year
+    photo('5', d('2026-03-29T23:59:00')),
+  ]),
+);
 assert.deepEqual(
   buckets.map((b) => b.key),
   ['2026-3', '2026-2', '2025-2'],
@@ -55,7 +61,18 @@ assert.deepEqual(
   'within a month, oldest → newest',
 );
 assert.equal(buckets[1].photos.length, 3);
-assert.equal(buckets[1].labelDate.getTime(), d('2026-03-02T09:00:00'), 'label date is the bucket oldest');
+assert.equal(buckets[1].labelDate.getTime(), d('2026-03-02T09:00:00'), 'label date is the bucket first in view order');
+// Newest-first input (the toolbar's default direction): months stay newest
+// first, but each month's row now reads newest → oldest.
+const bucketsNewestFirst = monthBuckets(
+  [...buckets[1].photos].sort((a, b) => b.capturedAt.getTime() - a.capturedAt.getTime()),
+);
+assert.deepEqual(
+  bucketsNewestFirst[0].photos.map((p) => p.id),
+  ['5', '1', '2'],
+  'within a month, input order is kept (newest → oldest here)',
+);
+assert.equal(bucketsNewestFirst[0].labelDate.getTime(), d('2026-03-29T23:59:00'), 'label date follows the row head');
 assert.deepEqual(monthBuckets([]), [], 'empty set groups to nothing');
 
 // 3. Component pins — WebKit + infinite-scroll contracts.
@@ -70,11 +87,25 @@ assert.match(view, /loading="lazy"/, 'thumbnails must lazy-load');
 assert.match(view, /CHUNK_SIZE = \d+/, 'the ungrouped strip must render in chunks');
 assert.match(view, /IntersectionObserver/, 'the strip must extend as the sentinel scrolls into view');
 assert.match(view, /sentinelRef/, 'extension must be sentinel-driven, not eager');
-assert.match(view, /scrollLeft = 0/, 'a new photo set must reset the strip scroll');
+const scrubHook = readFileSync(new URL('../lib/hooks/use-scrub-scroll.ts', import.meta.url), 'utf8');
+assert.match(view, /resetKey=\{photos\}/, 'a new photo set must reset the strip scroll (via the row reset)');
+assert.match(scrubHook, /ref\.current\.scrollLeft = 0/, 'the row reset must snap back to its head');
 assert.match(view, /monthBuckets\(/, 'grouping must come from the checked pure module');
-assert.match(view, /sortOldestFirst\(/, 'ordering must come from the checked pure module');
 assert.match(view, /photoReviewStatus\(photo\.reviewDueAt/, 'review dots must keep the bento derivation');
 assert.match(view, /Review overdue/, 'the review alert must have a text alternative, not colour alone');
+// Scroll affordances — a desktop mouse without a tilt wheel has no other
+// way into a horizontal strip: press-and-drag scrubbing plus a vertical
+// wheel that scrubs the hovered overflowing row, and the click a scrub
+// release synthesises must never reach a thumb. The logic lives in the
+// shared hook; both the carousel rows and the chronology strip consume it.
+assert.match(scrubHook, /passive: false/, 'the wheel scrub needs a manual non-passive listener (React synthetic wheel events cannot preventDefault)');
+assert.match(scrubHook, /scrollWidth <= el\.clientWidth/, 'a non-overflowing row must leave the wheel to the page');
+assert.match(scrubHook, /pointerType !== 'mouse'/, 'touch and pen keep the native scroller; only mice start a drag scrub');
+assert.match(scrubHook, /onClickCapture/, 'the click synthesised by a scrub release must be swallowed before it reaches a thumb');
+assert.match(scrubHook, /SCRUB_START_PX/, 'a release under the travel threshold must stay a plain click');
+assert.match(view, /useScrubScroll/, 'carousel rows must keep the shared scrub affordances');
+const strip = readFileSync(new URL('../components/photo/photo-chronology-strip.tsx', import.meta.url), 'utf8');
+assert.match(strip, /useScrubScroll/, 'the chronology strip must share the scrub affordances');
 
 // 4. DropZone contract — every dropzone (capture fallback, result files,
 //    import dialog, logo) leans on these behaviours.

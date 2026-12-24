@@ -11,6 +11,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { invoke } from '@tauri-apps/api/core';
 import type { Clinician, ClinicianRow, ClinicianRole } from '@/types/clinician';
 import { UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from '@/types/clinician';
+import { DEFAULT_PHOTO_SORT, isPhotoSort } from '@/lib/photo/photo-sort';
 import type { Invitation, AppSettings, InvitationKind } from '@/types/invitation';
 import type {
   ClinicianRegister,
@@ -115,6 +116,7 @@ function parsePreferences(json: string): Clinician['preferences'] {
       patientsView: parsed.patientsView === 'table' ? 'table' : 'grid',
       photosView: parsed.photosView === 'carousel' ? 'carousel' : 'bento',
       photosGroupByMonth: parsed.photosGroupByMonth === true,
+      photosSort: isPhotoSort(parsed.photosSort) ? parsed.photosSort : DEFAULT_PHOTO_SORT,
       dashboardWidgets: Array.isArray(parsed.dashboardWidgets)
         ? parsed.dashboardWidgets.filter((w): w is string => typeof w === 'string')
         : null,
@@ -132,6 +134,7 @@ function parsePreferences(json: string): Clinician['preferences'] {
       patientsView: 'grid',
       photosView: 'bento',
       photosGroupByMonth: false,
+      photosSort: DEFAULT_PHOTO_SORT,
       dashboardWidgets: null,
     };
   }

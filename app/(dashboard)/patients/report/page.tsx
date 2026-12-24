@@ -111,7 +111,6 @@ function ReportView() {
   const timelineFilter = useMemo<TimelineFilter>(
     () => ({
       series: searchParams.get('series') || null,
-      unlinked: searchParams.get('unlinked') === '1',
       bodyPart: BODY_PARTS.find((p) => p === searchParams.get('bodyPart')) ?? null,
       attachments:
         searchParams.get('attachments') === 'with' ||
@@ -179,8 +178,8 @@ function ReportView() {
         setPreparedBy(clinician ?? p.ownerName ?? 'Clinician');
         if (cancelled) return;
 
-        // Follow the timeline's filter first (a series-only view reports just
-        // that series), then cap and order. Previews are downscaled to ~1200px
+        // Follow the timeline's filter first (a stack-filtered or body-part-
+        // filtered grid reports just that slice), then cap and order. Previews are downscaled to ~1200px
         // before entering the DOM: 50 full-size base64 strings can push the
         // Windows WebView2 renderer past its memory ceiling (white window /
         // app crash). The PDF paths re-read the originals on disk, so

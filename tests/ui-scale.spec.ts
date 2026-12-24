@@ -12,6 +12,10 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
+// The 130% route sweep visits every main route in one test — the dev
+// server's on-demand compiles push it past the 30s default on a busy run.
+test.setTimeout(120_000);
+
 declare global {
   interface Window {
     __TAURI_INTERNALS__: Record<string, unknown>;

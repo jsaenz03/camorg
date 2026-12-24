@@ -18,26 +18,39 @@ export interface CarouselMonth {
   key: string;
   /** A capture date inside the month — supplies the MMMM yyyy label. */
   labelDate: Date;
-  /** The month's photos, oldest → newest. */
+  /** The month's photos, in the caller's display order. */
   photos: PhotoRecord[];
 }
 
 /**
- * Group chronologically-sorted photos into calendar-month buckets, newest
- * month first (the grouped carousel's top row is the most recent month).
- * Calendar months are per year — Januaries from different years never merge.
+ * Group photos into calendar-month buckets, newest month first (the grouped
+ * carousel's top row is the most recent month). Calendar months are per
+ * year — Januaries from different years never merge. Within a bucket the
+ * input order is kept: the caller sorts first (photo-sort), so rows read in
+ * whichever direction the toolbar picked. Buckets order by their newest
+ * capture, independent of the input direction.
  */
 export function monthBuckets(photos: PhotoRecord[]): CarouselMonth[] {
-  const buckets = new Map<string, CarouselMonth>();
-  for (const photo of sortOldestFirst(photos)) {
+  const buckets = new Map<
+    string,
+    { key: string; newest: Date; labelDate: Date; photos: PhotoRecord[] }
+  >();
+  for (const photo of photos) {
     const at = photo.capturedAt;
     const key = `${at.getFullYear()}-${at.getMonth()}`;
     const bucket = buckets.get(key);
     if (bucket) {
+      if (at.getTime() > bucket.newest.getTime()) bucket.newest = at;
       bucket.photos.push(photo);
     } else {
-      buckets.set(key, { key, labelDate: at, photos: [photo] });
+      buckets.set(key, { key, newest: at, labelDate: at, photos: [photo] });
     }
   }
-  return [...buckets.values()].reverse();
+  return [...buckets.values()]
+    .sort((a, b) => b.newest.getTime() - a.newest.getTime())
+    .map(({ key, labelDate, photos: monthPhotos }) => ({
+      key,
+      labelDate,
+      photos: monthPhotos,
+    }));
 }

@@ -31,6 +31,7 @@ import { PhotoDetailDialog } from '@/components/photo/photo-detail-dialog';
 import { PhotoCompareDialog } from '@/components/photo/photo-compare-dialog';
 import { PhotoChronologyStrip } from '@/components/photo/photo-chronology-strip';
 import { comparePredecessor } from '@/lib/photo-compare';
+import { DEFAULT_PHOTO_SORT, type PhotoSort } from '@/lib/photo/photo-sort';
 import { PhotoUpload } from '@/components/photo/photo-upload';
 import { useCapture, reviewFollowUpCapture } from '@/components/capture/capture-provider';
 import { ReviewBadge } from '@/components/patient/review-badge';
@@ -98,7 +99,6 @@ function PatientTimelineView() {
   const reportHref = useMemo(() => {
     const params = new URLSearchParams({ id: patientId });
     if (timelineFilter.series) params.set('series', timelineFilter.series);
-    if (timelineFilter.unlinked) params.set('unlinked', '1');
     if (timelineFilter.bodyPart) params.set('bodyPart', timelineFilter.bodyPart);
     if (timelineFilter.attachments !== 'all') {
       params.set('attachments', timelineFilter.attachments);
@@ -112,9 +112,10 @@ function PatientTimelineView() {
   const [activePhoto, setActivePhoto] = useState<PhotoRecord | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
-  // A photo whose Compare action opened the dialog (strip thumbnail or bento
-  // tile): the dialog seeds on it and its predecessor. Null = the header
-  // Compare button, which opens on the newest-two default.
+  // A photo whose Compare action opened the dialog (chronology strip
+  // thumbnail, bento tile or carousel thumb): the dialog seeds on it and its
+  // predecessor. Null = the header Compare button, which opens on the
+  // newest-two default.
   const [compareFocusId, setCompareFocusId] = useState<string | null>(null);
 
   const { photos, isLoading: isLoadingPhotos, error, refresh } = usePhotos({
@@ -145,10 +146,12 @@ function PatientTimelineView() {
   // persisted value, so a failed save simply leaves the toggle where it was.
   const photosView = clinician?.preferences.photosView ?? 'bento';
   const photosGroupByMonth = clinician?.preferences.photosGroupByMonth ?? false;
+  const photosSort = clinician?.preferences.photosSort ?? DEFAULT_PHOTO_SORT;
 
   function savePhotosView(patch: {
     photosView?: 'bento' | 'carousel';
     photosGroupByMonth?: boolean;
+    photosSort?: PhotoSort;
   }) {
     authService
       .updatePreferences(patch)
@@ -190,12 +193,14 @@ function PatientTimelineView() {
     setDialogOpen(true);
   }, []);
 
-  /** Compare entry from a photo (chronology strip thumbnail or bento tile's
-      pill): the clicked photo vs its predecessor — the previous capture in
-      its lesion series when linked, otherwise the capture taken immediately
-      before it — resolved within the filtered set, so the pair always
-      matches what the strip and bento are showing. The earliest capture in
-      that view has nothing to stand beside it yet. */
+  /** Compare entry from a photo (chronology strip thumbnail, bento tile's
+      pill or carousel thumb): the clicked photo vs its predecessor — the
+      previous capture in its lesion series when linked, otherwise the
+      capture taken immediately before it — always resolved within the same
+      filtered set the strip and galleries show (the galleries may DISPLAY a
+      different order via the Sort control; the compare pair is still
+      capture-adjacent). The earliest capture in that view has nothing to
+      stand beside it yet. */
   const handleComparePhoto = useCallback(
     (photo: PhotoRecord) => {
       if (!comparePredecessor(photo, stripPhotos)) {
@@ -462,7 +467,8 @@ function PatientTimelineView() {
       {/* Chronology strip: capture order left → right on a timeline line;
           a thumbnail click compares that photo with its predecessor. Shows
           the filtered set, so it hides when the filters narrow below two.
-          Bento-only — the carousel view is the big-thumbnail strip itself. */}
+          Bento-only — the carousel view's big thumbnails carry the same
+          compare click themselves. */}
       {photosView === 'bento' && stripPhotos.length >= 2 && (
         <PhotoChronologyStrip
           photos={stripPhotos}
@@ -479,8 +485,10 @@ function PatientTimelineView() {
         onFilterChange={setTimelineFilter}
         view={photosView}
         groupByMonth={photosGroupByMonth}
+        sort={photosSort}
         onViewChange={(v) => void savePhotosView({ photosView: v })}
         onGroupByMonthChange={(g) => void savePhotosView({ photosGroupByMonth: g })}
+        onSortChange={(sort) => void savePhotosView({ photosSort: sort })}
         onPhotosChanged={handleDialogChanged}
       />
 

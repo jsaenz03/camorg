@@ -41,6 +41,8 @@ export default function PhotosPage() {
   const { clinician } = useAuth();
   const { openCapture } = useCapture();
   const [selectedDate, setSelectedDate] = useState<Date | undefined>();
+  // The series the grid is filtered to — set by clicking a bento stack.
+  const [seriesFocus, setSeriesFocus] = useState<string | null>(null);
   const [bodyPart, setBodyPart] = useState<BodyPart | 'all'>('all');
   const [patientId, setPatientId] = useState<string | 'all'>('all');
   const [attachments, setAttachments] = useState<'any' | 'with' | 'without'>('any');
@@ -82,13 +84,18 @@ export default function PhotosPage() {
   const { patients } = usePatients({ includeArchived: true });
 
   const hasFilters =
-    selectedDate !== undefined || bodyPart !== 'all' || patientId !== 'all' || attachments !== 'any';
+    selectedDate !== undefined ||
+    bodyPart !== 'all' ||
+    patientId !== 'all' ||
+    attachments !== 'any' ||
+    seriesFocus !== null;
 
   function clearFilters() {
     setSelectedDate(undefined);
     setBodyPart('all');
     setPatientId('all');
     setAttachments('any');
+    setSeriesFocus(null);
   }
 
   const selection = useMemo(
@@ -96,16 +103,18 @@ export default function PhotosPage() {
     [photos, selectedIds],
   );
 
-  // Escape deselects — the manual way out of a half-built link drop. An
-  // Escape already consumed by an open dialog (defaultPrevented) leaves the
-  // selection alone, and clearing claims the Escape (preventDefault) so the
-  // dashboard's escape-back steps up the hierarchy on the NEXT press only.
+  // Escape deselects and leaves a series focus — the manual way out of a
+  // half-built link drop or a stack-filtered gallery. An Escape already
+  // consumed by an open dialog (defaultPrevented) leaves everything alone,
+  // and clearing claims the Escape (preventDefault) so the dashboard's
+  // escape-back steps up the hierarchy on the NEXT press only.
   useEffect(() => {
-    if (selectedIds.size === 0) return;
+    if (selectedIds.size === 0 && !seriesFocus) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         setSelectedIds(new Set());
         anchorIdRef.current = null;
+        setSeriesFocus(null);
         e.preventDefault();
         // The last ⌘/Ctrl-clicked tile keeps focus after the clear, and
         // Chromium paints its :focus-visible ring from the Escape keydown
@@ -119,7 +128,7 @@ export default function PhotosPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds.size]);
+  }, [selectedIds.size, seriesFocus]);
 
   function toggleSelected(id: string, selected: boolean) {
     // The anchor follows the last tile picked (⌘/Ctrl-click, band sweep), so
@@ -350,13 +359,26 @@ export default function PhotosPage() {
             />
           ) : (
             <>
+              {seriesFocus && (
+                <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+                  <span>
+                    Filtered to series{' '}
+                    <span className="font-semibold text-foreground">“{seriesFocus}”</span>
+                  </span>
+                  <Button variant="outline" size="sm" onClick={() => setSeriesFocus(null)}>
+                    Show all photos
+                  </Button>
+                </div>
+              )}
               <PhotoBento
-                photos={photos}
+                photos={seriesFocus ? photos.filter((p) => p.lesionGroup === seriesFocus) : photos}
                 onPhotoClick={handlePhotoClick}
                 selection={selection}
                 onSelectionChange={(photo, selected) => toggleSelected(photo.id, selected)}
                 onRangeSelect={handleRangeSelect}
                 onSaved={() => setSelectedIds(new Set())}
+                onStackClick={setSeriesFocus}
+                seriesFocus={seriesFocus}
               />
               {selection.length > 0 && (
                 <PhotoBulkActions

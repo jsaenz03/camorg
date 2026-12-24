@@ -3,9 +3,14 @@
  *
  * Photos for a patient through one of two layouts, picked with the toolbar's
  * view toggle: the bento grid (default — newest first, newest photo featured
- * 2×2) or the big-thumbnail carousel (chronological rows, optionally grouped
- * by month). Both follow the same filter bar: body part, series, attachments
- * and a "jump to date" calendar filter.
+ * 2×2) or the big-thumbnail carousel (thumb clicks compare each photo with
+ * its predecessor, like the chronology strip it replaces). Both follow the
+ * same filter bar — body part, attachments and a "jump to date" calendar
+ * filter — and the Sort control orders both galleries (photo-sort;
+ * persisted as the photosSort preference). Series have no dropdown: the
+ * bento stacks photos that share a series (photo-stacks) and clicking a
+ * stack filters the galleries to it — the focus banner (or Escape) shows
+ * everything again.
  */
 
 'use client';
@@ -13,6 +18,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { format } from 'date-fns';
 import {
+  ArrowDownUp,
   CalendarRange,
   FilterX,
   GalleryHorizontal,
@@ -25,6 +31,7 @@ import type { BodyPart } from '@/types/body-part';
 import { BodyPartLabels, BODY_PARTS } from '@/types/body-part';
 import { applyTimelineFilter, type TimelineFilter } from '@/lib/utils/timeline-filter';
 import { rangeSelectIds } from '@/lib/utils/box-select';
+import { PHOTO_SORT_OPTIONS, sortPhotos, type PhotoSort } from '@/lib/photo/photo-sort';
 import { PhotoBento } from './photo-bento';
 import { PhotoBulkActions } from './photo-bulk-actions';
 import { PhotoCarouselView } from './photo-carousel-view';
@@ -51,7 +58,9 @@ interface PhotoTimelineProps {
   photos: PhotoRecord[];
   onPhotoClick?: (photo: PhotoRecord) => void;
   showFilter?: boolean;
-  /** Compare affordance handed down to every tile's hover overlay. */
+  /** Compare affordance: handed down to every bento tile's hover overlay and
+      used as the carousel view's thumbnail click (the big strip is the
+      chronology strip's compare-at-a-glance behaviour at thumbnail size). */
   onCompare?: (photo: PhotoRecord) => void;
   /** Fires on mount and whenever the filters change (all-off included).
       The patient page carries it to the case report so the report — and its
@@ -61,6 +70,10 @@ interface PhotoTimelineProps {
   view?: 'bento' | 'carousel';
   /** Carousel only: one row per month instead of one continuous strip. */
   groupByMonth?: boolean;
+  /** Gallery order for both layouts — the toolbar's Sort control. A
+      persisted preference, so the control reads the persisted value. */
+  sort?: PhotoSort;
+  onSortChange?: (sort: PhotoSort) => void;
   /** Present when the layout is a persisted preference — shows the toolbar
       view toggle. The page owns the persistence, like patientsView. */
   onViewChange?: (view: 'bento' | 'carousel') => void;
@@ -70,10 +83,6 @@ interface PhotoTimelineProps {
   onPhotosChanged?: () => void;
 }
 
-/** Select sentinel for the "not in a series" option — never a real series
-    name, which is free text and could otherwise collide. */
-const SERIES_NONE = '__unlinked__';
-
 export function PhotoTimeline({
   photos,
   onPhotoClick,
@@ -82,13 +91,18 @@ export function PhotoTimeline({
   onFilterChange,
   view = 'bento',
   groupByMonth = false,
+  sort = 'capture-newest',
+  onSortChange,
   onViewChange,
   onGroupByMonthChange,
   onPhotosChanged,
 }: PhotoTimelineProps) {
   const [bodyPartFilter, setBodyPartFilter] = useState<BodyPart | 'all'>('all');
-  const [seriesFilter, setSeriesFilter] = useState<string | 'all' | typeof SERIES_NONE>('all');
   const [attachmentsFilter, setAttachmentsFilter] = useState<'all' | 'with' | 'without'>('all');
+  // The series the galleries are filtered to — set by clicking a bento stack
+  // (the visual replacement for the series dropdown), cleared with the
+  // banner's Show-all or Escape.
+  const [seriesFocus, setSeriesFocus] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>();
   // ⌘/Ctrl multi-select feeding drag-the-selection linking. Held as ids;
   // resolved against the filtered set so filtered-out tiles drop out of the
@@ -97,29 +111,19 @@ export function PhotoTimeline({
   // The last-picked tile — Shift-click extends the selection from here.
   const anchorIdRef = useRef<string | null>(null);
 
-  // Lesion series present in the (already access-filtered) photo set.
-  const seriesOptions = useMemo(
-    () =>
-      [...new Set(photos.map((p) => p.lesionGroup).filter((g): g is string => !!g))].sort(
-        (a, b) => a.localeCompare(b),
-      ),
-    [photos],
-  );
-
   const filter = useMemo<TimelineFilter>(
     () => ({
-      series: seriesFilter === 'all' || seriesFilter === SERIES_NONE ? null : seriesFilter,
-      unlinked: seriesFilter === SERIES_NONE,
+      series: seriesFocus,
       bodyPart: bodyPartFilter === 'all' ? null : bodyPartFilter,
       attachments: attachmentsFilter,
       date: selectedDate ?? null,
     }),
-    [seriesFilter, bodyPartFilter, attachmentsFilter, selectedDate],
+    [seriesFocus, bodyPartFilter, attachmentsFilter, selectedDate],
   );
 
   const filteredPhotos = useMemo(
-    () => applyTimelineFilter(photos, filter),
-    [photos, filter],
+    () => sortPhotos(applyTimelineFilter(photos, filter), sort),
+    [photos, filter, sort],
   );
 
   // Report the active filter upward — the Report button turns it into the
@@ -133,16 +137,18 @@ export function PhotoTimeline({
     [filteredPhotos, selectedIds],
   );
 
-  // Escape deselects — the manual way out of a half-built link drop. An
-  // Escape already consumed by an open dialog (defaultPrevented) leaves the
-  // selection alone, and clearing claims the Escape (preventDefault) so the
-  // dashboard's escape-back steps up the hierarchy on the NEXT press only.
+  // Escape deselects and leaves a series focus — the manual way out of a
+  // half-built link drop or a stack-filtered gallery. An Escape already
+  // consumed by an open dialog (defaultPrevented) leaves everything alone,
+  // and clearing claims the Escape (preventDefault) so the dashboard's
+  // escape-back steps up the hierarchy on the NEXT press only.
   useEffect(() => {
-    if (selectedIds.size === 0) return;
+    if (selectedIds.size === 0 && !seriesFocus) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
         setSelectedIds(new Set());
         anchorIdRef.current = null;
+        setSeriesFocus(null);
         e.preventDefault();
         // The last ⌘/Ctrl-clicked tile keeps focus after the clear, and
         // Chromium paints its :focus-visible ring from the Escape keydown
@@ -156,7 +162,7 @@ export function PhotoTimeline({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds.size]);
+  }, [selectedIds.size, seriesFocus]);
 
   function toggleSelected(photoId: string, selected: boolean) {
     // The anchor follows the last tile picked (⌘/Ctrl-click, band sweep), so
@@ -198,7 +204,10 @@ export function PhotoTimeline({
   }
 
   const hasActiveFilters =
-    bodyPartFilter !== 'all' || seriesFilter !== 'all' || attachmentsFilter !== 'all' || selectedDate !== undefined;
+    seriesFocus !== null ||
+    bodyPartFilter !== 'all' ||
+    attachmentsFilter !== 'all' ||
+    selectedDate !== undefined;
 
   if (filteredPhotos.length === 0 && hasActiveFilters) {
     return (
@@ -209,9 +218,6 @@ export function PhotoTimeline({
             onBodyPartChange={setBodyPartFilter}
             selectedDate={selectedDate}
             onDateChange={setSelectedDate}
-            series={seriesFilter}
-            onSeriesChange={setSeriesFilter}
-            seriesOptions={seriesOptions}
             attachments={attachmentsFilter}
             onAttachmentsChange={setAttachmentsFilter}
             count={0}
@@ -219,6 +225,9 @@ export function PhotoTimeline({
             onViewChange={onViewChange}
             groupByMonth={groupByMonth}
             onGroupByMonthChange={onGroupByMonthChange}
+            sort={sort}
+            onSortChange={onSortChange}
+            onClearSeriesFocus={() => setSeriesFocus(null)}
           />
         )}
         <EmptyState
@@ -231,9 +240,9 @@ export function PhotoTimeline({
               size="sm"
               onClick={() => {
                 setBodyPartFilter('all');
-                setSeriesFilter('all');
                 setAttachmentsFilter('all');
                 setSelectedDate(undefined);
+                setSeriesFocus(null);
               }}
             >
               Clear filters
@@ -252,9 +261,6 @@ export function PhotoTimeline({
           onBodyPartChange={setBodyPartFilter}
           selectedDate={selectedDate}
           onDateChange={setSelectedDate}
-          series={seriesFilter}
-          onSeriesChange={setSeriesFilter}
-          seriesOptions={seriesOptions}
           attachments={attachmentsFilter}
           onAttachmentsChange={setAttachmentsFilter}
           count={filteredPhotos.length}
@@ -262,12 +268,29 @@ export function PhotoTimeline({
           onViewChange={onViewChange}
           groupByMonth={groupByMonth}
           onGroupByMonthChange={onGroupByMonthChange}
+          sort={sort}
+          onSortChange={onSortChange}
+          onClearSeriesFocus={() => setSeriesFocus(null)}
         />
       )}
+      {seriesFocus && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span>
+            Filtered to series{' '}
+            <span className="font-semibold text-foreground">“{seriesFocus}”</span>
+          </span>
+          <Button variant="outline" size="sm" onClick={() => setSeriesFocus(null)}>
+            Show all photos
+          </Button>
+        </div>
+      )}
       {view === 'carousel' ? (
+        // The carousel is the browsing strip: its thumb click compares the
+        // photo with its predecessor (the chronology strip's behaviour —
+        // this view renders instead of that strip), not the detail dialog.
         <PhotoCarouselView
           photos={filteredPhotos}
-          onPhotoClick={(photo) => onPhotoClick?.(photo)}
+          onPhotoClick={(photo) => (onCompare ?? onPhotoClick)?.(photo)}
           groupByMonth={groupByMonth}
         />
       ) : (
@@ -280,6 +303,8 @@ export function PhotoTimeline({
             onRangeSelect={handleRangeSelect}
             onSaved={() => setSelectedIds(new Set())}
             onCompare={onCompare}
+            onStackClick={setSeriesFocus}
+            seriesFocus={seriesFocus}
           />
           {selection.length > 0 && (
             <PhotoBulkActions
@@ -307,9 +332,6 @@ function FilterBar({
   onBodyPartChange,
   onDateChange,
   selectedDate,
-  series,
-  onSeriesChange,
-  seriesOptions,
   attachments,
   onAttachmentsChange,
   count,
@@ -317,14 +339,14 @@ function FilterBar({
   onViewChange,
   groupByMonth,
   onGroupByMonthChange,
+  sort,
+  onSortChange,
+  onClearSeriesFocus,
 }: {
   bodyPart: BodyPart | 'all';
   onBodyPartChange: (next: BodyPart | 'all') => void;
   selectedDate?: Date;
   onDateChange: (next: Date | undefined) => void;
-  series: string | 'all' | typeof SERIES_NONE;
-  onSeriesChange: (next: string | 'all' | typeof SERIES_NONE) => void;
-  seriesOptions: string[];
   attachments: 'all' | 'with' | 'without';
   onAttachmentsChange: (next: 'all' | 'with' | 'without') => void;
   count: number;
@@ -332,9 +354,12 @@ function FilterBar({
   onViewChange?: (view: 'bento' | 'carousel') => void;
   groupByMonth: boolean;
   onGroupByMonthChange?: (grouped: boolean) => void;
+  sort: PhotoSort;
+  onSortChange?: (sort: PhotoSort) => void;
+  onClearSeriesFocus?: () => void;
 }) {
   const hasFilters =
-    bodyPart !== 'all' || series !== 'all' || attachments !== 'all' || selectedDate !== undefined;
+    bodyPart !== 'all' || attachments !== 'all' || selectedDate !== undefined;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -374,23 +399,6 @@ function FilterBar({
           </PopoverContent>
         </Popover>
 
-        {seriesOptions.length > 0 && (
-          <Select value={series} onValueChange={onSeriesChange}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Lesion series" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All lesion series</SelectItem>
-              <SelectItem value={SERIES_NONE}>Not in a series</SelectItem>
-              {seriesOptions.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-
         <Select value={bodyPart} onValueChange={(v) => onBodyPartChange(v as BodyPart | 'all')}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Body part" />
@@ -422,9 +430,9 @@ function FilterBar({
             size="sm"
             onClick={() => {
               onBodyPartChange('all');
-              onSeriesChange('all');
               onAttachmentsChange('all');
               onDateChange(undefined);
+              onClearSeriesFocus?.();
             }}
           >
             <FilterX className="size-4" />
@@ -441,6 +449,24 @@ function FilterBar({
           semantics apply: the controls read the persisted value. */}
       {onViewChange && (
         <div className="ml-auto flex items-center gap-2">
+          {/* Sort is an order, not a filter — it sits with the layout
+              controls it orders, and both views follow it. Fixed width
+              (house rule) so a change of order never reflows the row. */}
+          {onSortChange && (
+            <Select value={sort} onValueChange={(v) => onSortChange(v as PhotoSort)}>
+              <SelectTrigger className="w-[190px]" aria-label="Sort photos">
+                <ArrowDownUp className="size-4 text-muted-foreground" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PHOTO_SORT_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {view === 'carousel' && onGroupByMonthChange && (
             <Toggle
               size="sm"

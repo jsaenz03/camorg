@@ -2,12 +2,15 @@
  * PhotoChronologyStrip
  *
  * Horizontal filmstrip of a patient's photos in capture order — oldest on
- * the left, newest on the right — pinned to a timeline line with the capture
- * date under each thumbnail. The dot under a thumbnail carries the photo's
- * review alert colour (red overdue, amber due soon — the bento tile badge's
- * derivation). Clicking a thumbnail hands the photo to the host (the patient
- * page opens the compare dialog on it); the newest-first bento below stays
- * the browsing surface.
+ * the left, newest on the right (always: a chronology is capture order,
+ * whatever the toolbar's Sort control does to the galleries) — pinned to a
+ * timeline line with the capture date under each thumbnail. The dot under a
+ * thumbnail carries the photo's review alert colour (red overdue, amber due
+ * soon — the bento tile badge's derivation). Clicking a thumbnail hands the
+ * photo to the host (the patient page opens the compare dialog on it); the
+ * newest-first bento below stays the browsing surface. The row shares the
+ * galleries' scroll affordances (useScrubScroll): drag scrubs, the wheel
+ * scrubs while hovering, and a scrub's release never fires the click.
  */
 
 'use client';
@@ -21,6 +24,7 @@ import { photoService } from '@/lib/services/photo-service';
 import { useBranding } from '@/components/branding-boot';
 import { photoReviewStatus } from '@/lib/utils/photo-review';
 import { formatCaptureDate } from '@/lib/utils/date-formatting';
+import { useScrubScroll } from '@/lib/hooks/use-scrub-scroll';
 import { cn } from '@/lib/utils';
 
 interface PhotoChronologyStripProps {
@@ -91,12 +95,19 @@ export function PhotoChronologyStrip({ photos, onCompare, className }: PhotoChro
     () => [...photos].sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime()),
     [photos],
   );
+  const { ref, onPointerDown, onClickCapture } = useScrubScroll();
 
   if (ordered.length === 0) return null;
 
   return (
     <div className={cn('overflow-hidden rounded-xl border bg-card shadow-sm', className)}>
-      <div className="overflow-x-auto p-3">
+      <div
+        ref={ref}
+        data-scrub-row
+        onPointerDown={onPointerDown}
+        onClickCapture={onClickCapture}
+        className="cursor-grab overflow-x-auto p-3"
+      >
         {/* Thumbnail (size-16) + gap-1.5 + half the dot (size-2) put the dot
             centres 4.625rem from the top — the line runs through them. Rem
             units so the interface-scale slider keeps them aligned. */}

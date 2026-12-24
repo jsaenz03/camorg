@@ -5,12 +5,13 @@
 // Pins the one reduction the timeline grid and the case report both go
 // through — the report (and its print) must cover exactly the photos the
 // grid was showing:
-//  - a series filter keeps only that series (series-only view → series-only
-//    print-out);
 //  - body part, attachment presence and calendar-day filters hold;
 //  - filters combine (AND) and an all-off filter is the identity;
 //  - day matching is calendar-day, not 24-hours;
 //  - the input is never mutated.
+// The series axis has no dropdown: it's set by clicking a bento stack
+// (photo-stacks) and the Report carries it, so a stack-filtered grid
+// prints just that series.
 // Fails loudly (non-zero exit) if any invariant breaks.
 
 import assert from 'node:assert/strict';
@@ -21,51 +22,30 @@ import {
 } from '../lib/utils/timeline-filter.ts';
 
 let seq = 0;
-function photo({ day = 1, hour = 9, bodyPart = null, lesionGroup = null, attachments = 0 }) {
+function photo({ day = 1, hour = 9, bodyPart = null, series = null, attachments = 0 }) {
   seq += 1;
   return {
     id: `photo-${seq}`,
     capturedAt: new Date(2026, 0, day, hour, 0, 0),
     bodyPart,
-    lesionGroup,
+    lesionGroup: series,
     attachmentCount: attachments,
   };
 }
 const ids = (photos) => photos.map((p) => p.id);
 
-// ---- a series filter keeps only that series (the headline report case) ----
+// ---- a series focus keeps only that series (the stack-click case) ----
 
 {
-  const hand = [photo({ lesionGroup: 'Left hand' }), photo({ lesionGroup: 'Left hand' })];
-  const back = photo({ lesionGroup: null });
-  const other = photo({ lesionGroup: 'Right cheek' });
+  const hand = [photo({ series: 'Left hand' }), photo({ series: 'Left hand' })];
+  const back = photo({ series: null });
+  const other = photo({ series: 'Right cheek' });
   const filtered = applyTimelineFilter([back, ...hand, other], {
     ...ALL_TIMELINE_FILTER,
     series: 'Left hand',
   });
-  assert.deepEqual(ids(filtered), ids(hand), 'series filter must keep only that series');
-}
-
-// ---- the "not in a series" filter keeps only unlinked photos ----
-
-{
-  const hand = [photo({ lesionGroup: 'Left hand' }), photo({ lesionGroup: 'Left hand' })];
-  const unlinkedA = photo({ lesionGroup: null });
-  const unlinkedB = photo({ lesionGroup: null });
-  const filtered = applyTimelineFilter([...hand, unlinkedA, unlinkedB], {
-    ...ALL_TIMELINE_FILTER,
-    unlinked: true,
-  });
-  assert.deepEqual(ids(filtered), [unlinkedA.id, unlinkedB.id]);
-  // A named-series filter and the unlinked filter are different views of the
-  // same axis: the unlinked flag must not drag a named filter's photos in.
-  const both = applyTimelineFilter([...hand, unlinkedA], {
-    ...ALL_TIMELINE_FILTER,
-    series: 'Left hand',
-    unlinked: true,
-  });
-  assert.deepEqual(ids(both), [], 'series + unlinked together match nothing');
-  assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, unlinked: true }), true);
+  assert.deepEqual(ids(filtered), ids(hand), 'series focus must keep only that series');
+  assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, series: 'S' }), true);
 }
 
 // ---- body part filter ----
@@ -122,24 +102,24 @@ const ids = (photos) => photos.map((p) => p.id);
 // ---- filters combine (AND) ----
 
 {
-  const hit = photo({ bodyPart: 'face', lesionGroup: 'Mole', attachments: 1 });
-  const wrongSeries = photo({ bodyPart: 'face', lesionGroup: 'Other', attachments: 1 });
-  const wrongPart = photo({ bodyPart: 'back', lesionGroup: 'Mole', attachments: 1 });
-  const noFile = photo({ bodyPart: 'face', lesionGroup: 'Mole', attachments: 0 });
-  const filtered = applyTimelineFilter([hit, wrongSeries, wrongPart, noFile], {
+  const hit = photo({ bodyPart: 'face', attachments: 1, day: 5 });
+  const wrongPart = photo({ bodyPart: 'back', attachments: 1, day: 5 });
+  const noFile = photo({ bodyPart: 'face', attachments: 0, day: 5 });
+  const wrongDay = photo({ bodyPart: 'face', attachments: 1, day: 6 });
+  const filtered = applyTimelineFilter([hit, wrongPart, noFile, wrongDay], {
+    ...ALL_TIMELINE_FILTER,
     bodyPart: 'face',
-    series: 'Mole',
     attachments: 'with',
-    date: null,
+    date: new Date(2026, 0, 5),
   });
-  assert.deepEqual(ids(filtered), [hit.id]);
+  assert.deepEqual(ids(filtered), [hit.id], 'three axes combine (AND)');
 }
 
 // ---- an all-off filter is the identity ----
 
 {
   const set = [
-    photo({ bodyPart: 'face', lesionGroup: 'Mole' }),
+    photo({ bodyPart: 'face' }),
     photo({ attachments: 3 }),
     photo({ day: 12 }),
   ];
@@ -149,7 +129,6 @@ const ids = (photos) => photos.map((p) => p.id);
 
 // ---- isFilterActive mirrors every axis ----
 
-assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, series: 'S' }), true);
 assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, bodyPart: 'face' }), true);
 assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, attachments: 'without' }), true);
 assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, date: new Date() }), true);
@@ -157,9 +136,9 @@ assert.equal(isFilterActive({ ...ALL_TIMELINE_FILTER, date: new Date() }), true)
 // ---- ordering never mutates its input ----
 
 {
-  const input = [photo({ lesionGroup: 'S' }), photo({ bodyPart: 'face' })];
+  const input = [photo({ bodyPart: 'face' }), photo({ attachments: 1 })];
   const snapshot = [...input];
-  applyTimelineFilter(input, { ...ALL_TIMELINE_FILTER, series: 'S' });
+  applyTimelineFilter(input, { ...ALL_TIMELINE_FILTER, bodyPart: 'face' });
   assert.deepEqual(input, snapshot);
 }
 

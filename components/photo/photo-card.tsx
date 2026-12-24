@@ -19,7 +19,7 @@
 
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { AlarmClock, Columns2, Link2, Loader2, Paperclip } from 'lucide-react';
+import { AlarmClock, Columns2, Layers, Link2, Loader2, Paperclip } from 'lucide-react';
 import { toast } from 'sonner';
 import type { PhotoRecord } from '@/types/photo';
 import { bodyPartDisplayLabel } from '@/types/body-part';
@@ -115,6 +115,10 @@ interface PhotoCardProps {
   /** Compare affordance: a pill in the hover overlay that hands this tile
       to the compare dialog. Undefined = no pill (galleries without one). */
   onCompare?: () => void;
+  /** Set when this tile anchors a series stack (the bento): renders the
+      count chip and makes activation filter the gallery to that series,
+      not open this photo alone. */
+  stackCount?: number;
   /** Tone of the tile surface. Default uses card tokens. */
   className?: string;
   /**
@@ -134,6 +138,7 @@ export function PhotoCard({
   selection,
   onSaved,
   onCompare,
+  stackCount,
   className,
   fillContainer = false,
 }: PhotoCardProps) {
@@ -361,7 +366,7 @@ export function PhotoCard({
           // it opens the context menu — swallow it when selection is live.
           if (e.ctrlKey && onSelectionChange) e.preventDefault();
         }}
-        aria-label={`Photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)}${photo.subpart ? `, ${photo.subpart}` : ''}, captured ${formatCaptureDate(photo.capturedAt)}`}
+        aria-label={`Photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)}${photo.subpart ? `, ${photo.subpart}` : ''}, captured ${formatCaptureDate(photo.capturedAt)}${stackCount ? ` — shows only the “${photo.lesionGroup}” series of ${stackCount} photos` : ''}`}
         className={cn(
           'group relative flex flex-col overflow-hidden rounded-xl border bg-card text-left shadow-sm transition-all',
           'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
@@ -400,6 +405,19 @@ export function PhotoCard({
               draggable={false}
               loading="lazy"
             />
+          )}
+
+          {/* Stack marker: the tile filters the gallery to this series, not
+              this photo alone — say so on the tile, not just in the
+              accessibility tree. */}
+          {stackCount != null && (
+            <span
+              className="pointer-events-none absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm"
+              title={`Shows only the series “${photo.lesionGroup}” — ${stackCount} ${stackCount === 1 ? 'photo' : 'photos'}. Click to filter.`}
+            >
+              <Layers className="size-3 shrink-0" />
+              {stackCount}
+            </span>
           )}
 
           {/* Top-left markers: soft-deleted (visible when the preference shows

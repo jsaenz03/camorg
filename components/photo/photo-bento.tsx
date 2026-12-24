@@ -8,6 +8,14 @@
  * Tiles reuse PhotoCard for the image surface + hover overlay; the grid
  * itself controls sizing via row/col spans.
  *
+ * Series organise visually: photos sharing a lesion series render as ONE
+ * stacked tile (the member that sorts first anchors it; offset sheets peek
+ * out behind; a count chip marks it) instead of scattering across the grid.
+ * Clicking the stack FILTERS the gallery to that series — the old series
+ * dropdown's job, now done by the photos themselves; the host shows a
+ * "show all" way out. While focused, the series' photos render as plain
+ * tiles (no meta-stack).
+ *
  * When the gallery carries a selection, the grid adds two gestures over the
  * empty space between tiles (a press that lands on a tile itself belongs to
  * that tile's drag-link gesture):
@@ -20,10 +28,11 @@
 
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { PhotoRecord } from '@/types/photo';
 import { cn } from '@/lib/utils';
 import { marqueeDelta, marqueeRect, rectsIntersect } from '@/lib/utils/box-select';
+import { groupIntoUnits } from '@/lib/photo/photo-stacks';
 import { PhotoCard } from './photo-card';
 
 interface PhotoBentoProps {
@@ -43,6 +52,14 @@ interface PhotoBentoProps {
   onSaved?: () => void;
   /** Compare affordance handed down to every tile's hover overlay. */
   onCompare?: (photo: PhotoRecord) => void;
+  /** Clicking a series stack — the host filters the gallery to that series
+      (the visual replacement for the series dropdown). Undefined = stack
+      clicks fall back to opening the anchor photo. */
+  onStackClick?: (series: string) => void;
+  /** The series the gallery is currently filtered to: its photos render as
+      plain tiles (stacks are how you GET to the focus, not what you see in
+      it). */
+  seriesFocus?: string | null;
   /** Index of the tile to feature (2×2). Defaults to 0 (newest). Set to -1 to disable. */
   featuredIndex?: number;
   className?: string;
@@ -73,12 +90,21 @@ export function PhotoBento({
   onRangeSelect,
   onSaved,
   onCompare,
+  onStackClick,
+  seriesFocus,
   featuredIndex = 0,
   className,
 }: PhotoBentoProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<BoxSession | null>(null);
+  // Series stacks (photo-stacks): the sorted photos collapse into units —
+  // lone tiles and one tile per multi-photo series. Under a series focus
+  // the gallery is that series already: plain tiles only.
+  const units = useMemo(
+    () => groupIntoUnits(photos, { focusSeries: seriesFocus }),
+    [photos, seriesFocus],
+  );
   // Latest-props refs: the window listeners for a live band stay stable
   // across renders and read the current gallery through these.
   const photoByIdRef = useRef(new Map<string, PhotoRecord>());
@@ -251,13 +277,20 @@ export function PhotoBento({
         className,
       )}
     >
-      {photos.map((photo, i) => {
+      {units.map((unit, i) => {
+        const photo = unit.photo;
+        const stack = unit.stack;
         const featured = i === featuredIndex;
-        return (
+        const card = (
           <PhotoCard
             key={photo.id}
             photo={photo}
-            onClick={() => onPhotoClick?.(photo)}
+            onClick={
+              stack
+                ? () => onStackClick?.(stack.series)
+                : () => onPhotoClick?.(photo)
+            }
+            stackCount={stack ? stack.photos.length : undefined}
             isSelected={selectedIds?.has(photo.id) ?? false}
             selection={selection}
             onSelectionChange={
@@ -268,10 +301,39 @@ export function PhotoBento({
             onCompare={onCompare ? () => onCompare(photo) : undefined}
             fillContainer
             className={cn(
-              'h-full',
+              'h-full w-full',
               featured && 'col-span-2 row-span-2',
             )}
           />
+        );
+        if (!stack) return card;
+        // The pile behind the anchor tile: two bordered sheets peeking out
+        // at the bottom-right corner, like a small pile of prints — purely
+        // decorative, the card keeps every gesture (selection, drag-link,
+        // compare pill). Two sheets max; a deeper stack reads fine with two.
+        const layers = Math.min(stack.photos.length - 1, 2);
+        return (
+          <div
+            key={photo.id}
+            className={cn(
+              'relative isolate h-full',
+              featured && 'col-span-2 row-span-2',
+            )}
+          >
+            {layers >= 1 && (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 -z-10 translate-x-2 translate-y-2 rotate-[1.5deg] rounded-xl border bg-card shadow-sm"
+              />
+            )}
+            {layers >= 2 && (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 -z-10 translate-x-1 translate-y-1 rotate-[0.75deg] rounded-xl border bg-card"
+              />
+            )}
+            {card}
+          </div>
         );
       })}
       {/* Rubber band for Ctrl-drag box-select; geometry is applied
