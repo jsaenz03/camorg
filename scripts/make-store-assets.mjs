@@ -214,7 +214,7 @@ const SHOTS = [
   {
     src: '06-photo-notes.png', crop: 0, name: 'photo-notes',
     head: 'Notes that write themselves',
-    sub: 'Quick-text templates with {date}, {patient} and {bodypart} filled in — plus subpart suggestions from your own history.',
+    sub: 'Quick-text templates with {date}, {patient} and {bodypart} filled in — your notes, faster.',
   },
   {
     src: '07-note-templates.png', crop: 0, name: 'note-templates',

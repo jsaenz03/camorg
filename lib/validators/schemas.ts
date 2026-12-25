@@ -52,6 +52,9 @@ export const photoRecordUpdateSchema = z.object({
   subpart: z.string().max(100, 'Subpart must be 100 characters or less').optional().nullable(),
   clinicalNotes: z.string().max(2000, 'Clinical notes must be 2000 characters or less').optional().nullable(),
   lesionGroup: z.string().max(100, 'Series name must be 100 characters or less').optional().nullable(),
+  // Clinician-authored diagnosis label — the clinician's own record, never
+  // app-suggested. Absent = untouched, null = cleared.
+  diagnosis: z.string().trim().max(120, 'Diagnosis must be 120 characters or less').optional().nullable(),
   // Day-precision local midnight from the date input; past dates allowed —
   // that's exactly how a scheduled photo review becomes overdue.
   reviewDueAt: z.date().nullable().optional(),
@@ -310,3 +313,13 @@ export const noteTemplateUpdateSchema = noteTemplateCreateSchema.partial();
 
 export type NoteTemplateCreateInput = z.infer<typeof noteTemplateCreateSchema>;
 export type NoteTemplateUpdateInput = z.infer<typeof noteTemplateUpdateSchema>;
+
+export const diagnosisPresetCreateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Diagnosis is required')
+    .max(80, 'Diagnosis must be 80 characters or less'),
+});
+
+export type DiagnosisPresetCreate = z.infer<typeof diagnosisPresetCreateSchema>;

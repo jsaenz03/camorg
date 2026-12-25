@@ -26,7 +26,6 @@ export interface CapturePrefill {
   /** Null = the original was saved without one; the form starts blank. */
   bodyPart: BodyPart | null;
   laterality?: Laterality;
-  subpart?: string;
   pinX?: number;
   pinY?: number;
   pinSpace?: PinpointSpace;
@@ -61,7 +60,7 @@ export interface CaptureOptions {
 
 /**
  * Capture options for a review follow-up: prefills the patient fields and
- * the original photo's location metadata (body part, side, subpart,
+ * the original photo's location metadata (body part, side,
  * pinpoint), and links the saved photo to the original's lesion series.
  */
 export function reviewFollowUpCapture(
@@ -79,7 +78,6 @@ export function reviewFollowUpCapture(
     prefill: {
       bodyPart: photo.bodyPart,
       laterality: photo.laterality ?? undefined,
-      subpart: photo.subpart ?? '',
       pinX: photo.pinX ?? undefined,
       pinY: photo.pinY ?? undefined,
       pinSpace: photo.pinSpace ?? undefined,

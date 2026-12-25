@@ -45,7 +45,6 @@ import { notifyAttentionChanged } from '@/lib/services/attention-events';
 import { join } from '@tauri-apps/api/path';
 import { compressImage, generateThumbnail } from '@/lib/utils/image-processing';
 import { patientService } from '@/lib/services/patient-service';
-import { subpartService } from '@/lib/services/subpart-service';
 import { accessService } from '@/lib/services/access-service';
 import { auditService } from '@/lib/services/audit-service';
 import { normalizeLesionGroup } from '@/lib/utils/lesion-group';
@@ -80,6 +79,7 @@ function rowToPhoto(row: Record<string, unknown>): PhotoRecord {
     laterality: (row.laterality as Laterality | null) ?? null,
     subpart: (row.subpart as string | null) ?? null,
     clinicalNotes: (row.clinical_notes as string | null) ?? null,
+    diagnosis: (row.diagnosis as string | null) ?? null,
     pinX: (row.pin_x as number | null) ?? null,
     pinY: (row.pin_y as number | null) ?? null,
     pinSpace: (row.pin_space as PinpointSpace | null) ?? null,
@@ -217,11 +217,6 @@ export class PhotoService implements IPhotoService {
         detail: `${validated.bodyPart ?? 'Unspecified'}${validated.subpart ? ` · ${validated.subpart}` : ''}${lesionGroup ? ` · series: ${lesionGroup}` : ''}`,
       });
 
-      // Record subpart usage if provided (it belongs to a body part).
-      if (validated.subpart && validated.bodyPart) {
-        await subpartService.recordUsage(validated.bodyPart, validated.subpart);
-      }
-
       notifyAttentionChanged();
 
       return {
@@ -237,6 +232,7 @@ export class PhotoService implements IPhotoService {
         laterality: validated.laterality ?? null,
         subpart: validated.subpart || null,
         clinicalNotes: validated.clinicalNotes || null,
+        diagnosis: null, // labelling happens later, in the photo detail dialog
         pinX: validated.pinX ?? null,
         pinY: validated.pinY ?? null,
         pinSpace: validated.pinSpace ?? null,
@@ -386,6 +382,9 @@ export class PhotoService implements IPhotoService {
         : photo.lesionGroup;
     const updatedReviewDueAt =
       validated.reviewDueAt !== undefined ? validated.reviewDueAt : photo.reviewDueAt;
+    // The clinician's own label: absent = untouched, null = cleared.
+    const updatedDiagnosis =
+      validated.diagnosis !== undefined ? validated.diagnosis : photo.diagnosis;
     // Back-dating a saved photo (import with a wrong file date). Absent =
     // untouched, so an unrelated save never nudges the stored capture time.
     const updatedCapturedAt =
@@ -405,8 +404,8 @@ export class PhotoService implements IPhotoService {
       `UPDATE photos
          SET body_part = $1, laterality = $2, subpart = $3, clinical_notes = $4, lesion_group = $5,
              review_due_at = $6, pin_x = $7, pin_y = $8, pin_space = $9, pin_view = $10,
-             captured_at = $11, updated_at = $12
-       WHERE id = $13`,
+             captured_at = $11, diagnosis = $12, updated_at = $13
+       WHERE id = $14`,
       [
         updatedBodyPart,
         updatedLaterality,
@@ -419,6 +418,7 @@ export class PhotoService implements IPhotoService {
         updatedPinSpace,
         updatedPinView,
         updatedCapturedAt.getTime(),
+        updatedDiagnosis ?? null,
         nowMs,
         id,
       ]
@@ -428,6 +428,7 @@ export class PhotoService implements IPhotoService {
       `${updatedBodyPart ?? 'Unspecified'}${updatedLaterality ? ` (${updatedLaterality})` : ''}`,
       ...(updatedSubpart ? [updatedSubpart] : []),
       ...(updatedLesionGroup ? [`series: ${updatedLesionGroup}`] : []),
+      ...(updatedDiagnosis ? [`diagnosis: ${updatedDiagnosis}`] : []),
       ...(capturedAtChanged
         ? [`capture date set to ${format(updatedCapturedAt, 'd/M/yyyy')}`]
         : []),
@@ -451,11 +452,6 @@ export class PhotoService implements IPhotoService {
       });
     }
 
-    // Record subpart usage if changed and provided (it belongs to a body part).
-    if (validated.subpart && updatedBodyPart && validated.subpart !== photo.subpart) {
-      await subpartService.recordUsage(updatedBodyPart, validated.subpart);
-    }
-
     notifyAttentionChanged();
 
     return {
@@ -465,6 +461,7 @@ export class PhotoService implements IPhotoService {
       subpart: updatedSubpart,
       clinicalNotes: updatedNotes,
       lesionGroup: updatedLesionGroup,
+      diagnosis: updatedDiagnosis,
       reviewDueAt: updatedReviewDueAt,
       capturedAt: updatedCapturedAt,
       pinX: updatedPinX,
@@ -621,10 +618,10 @@ export class PhotoService implements IPhotoService {
     await db.execute(
       `INSERT INTO photos
          (id, patient_id, image_path, thumbnail_path, original_file_name,
-          mime_type, file_size_bytes, body_part, laterality, subpart, clinical_notes,
+          mime_type, file_size_bytes, body_part, laterality, subpart, clinical_notes, diagnosis,
           lesion_group, pin_x, pin_y, pin_space, pin_view,
           captured_at, created_at, updated_at, clinician_id, is_deleted, deleted_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 0, NULL)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 0, NULL)`,
       [
         newId,
         photo.patientId,
@@ -637,6 +634,7 @@ export class PhotoService implements IPhotoService {
         photo.laterality,
         photo.subpart,
         photo.clinicalNotes,
+        photo.diagnosis,
         photo.lesionGroup,
         photo.pinX,
         photo.pinY,

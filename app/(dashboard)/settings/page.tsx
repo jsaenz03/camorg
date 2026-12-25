@@ -377,13 +377,6 @@ function ProfileCard({
         />
 
         <PreferenceRow
-          title="Subpart suggestions"
-          description="While typing a subpart, suggest ones you have used before on that body part."
-          checked={clinician.preferences.showSubpartSuggestions}
-          onCheckedChange={(v) => updatePrefs({ showSubpartSuggestions: v })}
-        />
-
-        <PreferenceRow
           title="Auto-compress photos"
           description="On: downscale captures to a 1920px JPEG before saving. Off: store full-quality originals (larger files)."
           checked={clinician.preferences.autoCompressPhotos}

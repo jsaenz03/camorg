@@ -38,6 +38,7 @@ function parentOf(pathname: string, search: string): string | null {
   }
   if (path === '/patients/view') return '/patients';
   if (path === '/patients' || path === '/photos' || path === '/compare' || path === '/settings') return '/';
+  if (path === '/diagnoses') return '/';
   return null; // dashboard, anything unmapped: Escape stays free
 }
 

@@ -40,8 +40,6 @@ export interface Clinician {
     defaultBodyPart: BodyPart | null;
     autoCompressPhotos: boolean;
     showDeletedPhotos: boolean;
-    /** Subpart suggestion chips while typing (per-clinician opt-out). */
-    showSubpartSuggestions: boolean;
     /** Personal auto-logout: null = organisation default, 0 = never. */
     autoLogoutTimeoutMs: number | null;
     /** Navigation chrome: sidebar pinned left/right, or tabs along the top. */
@@ -56,6 +54,12 @@ export interface Clinician {
     photosGroupByMonth: boolean;
     /** Gallery order (bento + carousel rows): the toolbar's Sort control. */
     photosSort: PhotoSort;
+    /** Diagnoses tab: reveal full patient names instead of initials. */
+    diagnosesRevealIdentity: boolean;
+    /** Diagnoses tab: which recorded diagnosis labels to include;
+     *  null = all of them (never narrowed). Entries whose label was retyped
+     *  match nothing and are simply ignored. */
+    diagnosesTabSelection: string[] | null;
     /** Ordered dashboard widget ids; null = the default layout. Unknown ids
      *  (from a newer app version) are kept but ignored at render time. */
     dashboardWidgets: string[] | null;

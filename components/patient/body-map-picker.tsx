@@ -6,8 +6,7 @@
  * Clickable anatomical diagram that sets the body part. Front view covers the
  * anterior regions; back view adds BACK and posterior SCALP. The diagram is a
  * deliberately simple geometric silhouette (no external assets) — precision
- * comes from the subpart text field and the pinpoint X, this just beats a flat
- * dropdown.
+ * comes from the pinpoint X, this just beats a flat dropdown.
  *
  * Regions map 1:1 onto the BodyPart enum; TORSO is offered as a chip because
  * it overlaps the trunk regions rather than owning area of its own.

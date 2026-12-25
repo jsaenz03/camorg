@@ -8,6 +8,7 @@ import {
   Aperture,
   Users,
   Images,
+  Tags,
   Columns2,
   Settings as SettingsIcon,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ export const NAV_SECTIONS: { label: string; items: NavLink[] }[] = [
     items: [
       { href: '/patients', label: 'Patients', icon: Users },
       { href: '/photos', label: 'Photos', icon: Images },
+      { href: '/diagnoses', label: 'Diagnoses', icon: Tags },
       { href: '/compare', label: 'Compare', icon: Columns2 },
     ],
   },

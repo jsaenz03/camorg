@@ -216,16 +216,7 @@ const captureForm = read('components/photo/photo-metadata-form.tsx');
 const detailDialog = read('components/photo/photo-detail-dialog.tsx');
 for (const [name, src] of [['capture form', captureForm], ['detail dialog', detailDialog]]) {
   assert.ok(src.includes('ClinicalNotesField'), `${name} uses the shared clinical-notes field`);
-  assert.ok(src.includes('SubpartInput'), `${name} uses the subpart suggestion input`);
 }
-
-const clinicianType = read('types/clinician.ts');
-const authService = read('lib/services/auth-service.ts');
-assert.ok(
-  clinicianType.includes('showSubpartSuggestions') &&
-    authService.includes('showSubpartSuggestions: parsed.showSubpartSuggestions ?? true'),
-  'showSubpartSuggestions preference typed + defaulted on',
-);
 
 const settingsPage = read('app/(dashboard)/settings/page.tsx');
 assert.ok(

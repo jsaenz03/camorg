@@ -664,6 +664,18 @@ fn app_migrations() -> Vec<Migration> {
       sql: include_str!("../migrations/028_scaling_indexes.sql"),
       kind: MigrationKind::Up,
     },
+    Migration {
+      version: 29,
+      description: "reserved: number consumed by a reverted per-patient-folders experiment",
+      sql: include_str!("../migrations/029_placeholder.sql"),
+      kind: MigrationKind::Up,
+    },
+    Migration {
+      version: 30,
+      description: "photos: clinician-authored diagnosis label + per-clinician presets",
+      sql: include_str!("../migrations/030_photo_diagnosis.sql"),
+      kind: MigrationKind::Up,
+    },
   ]
 }
 

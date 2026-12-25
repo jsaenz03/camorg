@@ -1,7 +1,7 @@
 /**
  * PhotoMetadataForm Component
  *
- * Form for entering photo metadata: patient name, body part, subpart, clinical notes.
+ * Form for entering photo metadata: patient name, body part, clinical notes.
  * Uses react-hook-form + Zod validation + shadcn/ui components.
  */
 
@@ -19,11 +19,9 @@ import {
   BILATERAL_BODY_PARTS,
 } from '@/types/body-part';
 import { parseDobInput } from '@/lib/utils/date-formatting';
-import { useAuth } from '@/lib/auth/auth-context';
 import { BodyMapPicker } from '@/components/patient/body-map-picker';
 import { DobInput } from '@/components/patient/dob-input';
 import { ClinicalNotesField } from '@/components/photo/clinical-notes-field';
-import { SubpartInput } from '@/components/photo/subpart-suggestions';
 import { HintTooltip } from '@/components/photo/hint-tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
@@ -84,11 +82,6 @@ const photoMetadataFormSchema = z.object({
   }).optional(),
   /** Patient's side for bilateral regions; unset for central ones. */
   laterality: z.enum(['left', 'right']).optional(),
-  subpart: z
-    .string()
-    .max(100, 'Subpart must be 100 characters or less')
-    .optional()
-    .or(z.literal('')),
   /** Exact X mark from the body map: normalized 0..1 + which diagram + face. */
   pinX: z.number().min(0).max(1).optional(),
   pinY: z.number().min(0).max(1).optional(),
@@ -125,7 +118,6 @@ export function PhotoMetadataForm({
   isSubmitting = false,
   patientLocked = false,
 }: PhotoMetadataFormProps) {
-  const { clinician } = useAuth();
   const form = useForm<PhotoMetadataFormValues>({
     resolver: zodResolver(photoMetadataFormSchema),
     defaultValues: {
@@ -134,7 +126,6 @@ export function PhotoMetadataForm({
       patientEmail: defaultValues?.patientEmail || '',
       bodyPart: defaultValues?.bodyPart || undefined,
       laterality: defaultValues?.laterality,
-      subpart: defaultValues?.subpart || '',
       pinX: defaultValues?.pinX,
       pinY: defaultValues?.pinY,
       pinSpace: defaultValues?.pinSpace,
@@ -184,7 +175,6 @@ export function PhotoMetadataForm({
     const transformedData = {
       ...data,
       laterality: isBilateral ? (data.laterality ?? null) : null,
-      subpart: data.subpart === '' ? null : data.subpart,
       clinicalNotes: data.clinicalNotes === '' ? null : data.clinicalNotes,
       pinX: data.pinX ?? null,
       pinY: data.pinY ?? null,
@@ -358,31 +348,6 @@ export function PhotoMetadataForm({
 
         {/* Side comes from the body map: tapping a bilateral region (or its
             detail diagram) sets the patient's side — no separate control. */}
-
-        {/* Subpart */}
-        <FormField
-          control={form.control}
-          name="subpart"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex items-center gap-1">
-                <FormLabel htmlFor="capture-subpart">Subpart</FormLabel>
-                <HintTooltip label="subpart">
-                  Specify the anatomical detail or region within the body part
-                </HintTooltip>
-              </div>
-              <SubpartInput
-                id="capture-subpart"
-                bodyPart={bodyPartValue ?? null}
-                value={field.value ?? ''}
-                onChange={field.onChange}
-                disabled={isSubmitting}
-                enabled={clinician?.preferences.showSubpartSuggestions ?? true}
-              />
-              <FormMessage />
-            </FormItem>
-          )}
-        />
 
         {/* Clinical Notes */}
         <FormField

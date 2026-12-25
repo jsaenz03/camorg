@@ -409,7 +409,7 @@ for (const needle of ['companion-photo-review-request', 'companion-report-reques
 //     The table carries owner + shortcut with a per-clinician unique index,
 //     the Rust shell registers the migration, and both clinician text
 //     surfaces (capture/upload form, photo detail dialog) use the shared
-//     notes field and subpart suggestions.
+//     notes field.
 const noteTemplatesMigration = read('src-tauri/migrations/024_note_templates.sql');
 for (const needle of [
   'CREATE TABLE IF NOT EXISTS note_templates',
@@ -435,13 +435,12 @@ check(
   read('lib/services/note-template-service.ts').includes('clinician_id = $1'),
 );
 check(
-  'capture form uses the shared notes field + subpart suggestions',
-  read('components/photo/photo-metadata-form.tsx').includes('ClinicalNotesField') &&
-    read('components/photo/photo-metadata-form.tsx').includes('SubpartInput'),
+  'capture form uses the shared notes field',
+  read('components/photo/photo-metadata-form.tsx').includes('ClinicalNotesField'),
 );
 check(
-  'edit-photo dialog uses the shared notes field + subpart suggestions',
-  photoDialogSrc.includes('ClinicalNotesField') && photoDialogSrc.includes('SubpartInput'),
+  'edit-photo dialog uses the shared notes field',
+  photoDialogSrc.includes('ClinicalNotesField'),
 );
 check(
   'settings page offers per-clinician template management',

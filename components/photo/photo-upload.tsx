@@ -250,7 +250,6 @@ export function PhotoUpload({ patient, label = 'Upload', onSaved }: PhotoUploadP
         mimeType: currentFile.type as 'image/jpeg' | 'image/png' | 'image/heic' | 'image/webp',
         bodyPart: values.bodyPart,
         laterality: values.laterality ?? null,
-        subpart: values.subpart || null,
         clinicalNotes: values.clinicalNotes || null,
         pinX: values.pinX ?? null,
         pinY: values.pinY ?? null,

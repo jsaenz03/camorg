@@ -72,6 +72,10 @@ const I = {
     '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   badgecheck:
     '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>',
+  'circle-help':
+    '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  tags:
+    '<path d="m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19"/><path d="M9.586 5.586A2 2 0 0 0 8.172 5H3a2 2 0 0 0-2 2v5.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="6.5" cy="10.5" r=".5" fill="currentColor"/>',
 };
 
 const icon = (name, cls = '') =>
@@ -215,13 +219,12 @@ function photoNotesFrame() {
         <p class="text-xs text-muted-foreground">Photos in a series badge together in the timeline.</p>
       </div>
       <div class="space-y-2">
-        <p class="text-sm font-medium leading-none">Subpart</p>
-        <input class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs" value="palm, centre" />
-        <div class="flex flex-wrap gap-1.5 pt-1.5">
-          ${['left palm', 'thumb base']
-            .map((s) => `<span class="inline-flex items-center rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground">${s}</span>`)
-            .join('')}
+        <div class="flex items-center gap-1">
+          <p class="text-sm font-medium leading-none">Diagnosis</p>
+          <span class="inline-flex size-4 items-center justify-center rounded-full text-muted-foreground">${icon('circle-help', 'size-3.5')}</span>
+          <span class="ml-auto inline-flex h-7 whitespace-nowrap items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground">${icon('tags', 'size-3.5')}Presets</span>
         </div>
+        <input class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs" value="Seborrhoeic keratosis" />
       </div>
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">

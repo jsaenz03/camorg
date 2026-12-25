@@ -2,7 +2,7 @@
  * PhotoDetailDialog
  *
  * Radix Dialog overlay for a single photo. Shows a zoomable image viewer,
- * metadata, inline edit of clinical notes + subpart + lesion series, a body
+ * metadata, inline edit of diagnosis + clinical notes + lesion series, a body
  * map showing where on the patient the photo was taken, a one-click "mark
  * reviewed" (counts for the photo AND the patient), and soft-delete with a
  * confirmation step. Soft-deleted photos offer Restore instead. "Annotate"
@@ -43,7 +43,6 @@ import {
 } from '@/types/body-part';
 import { photoService } from '@/lib/services/photo-service';
 import { patientService } from '@/lib/services/patient-service';
-import { useAuth } from '@/lib/auth/auth-context';
 import { formatCaptureDate, shiftCaptureDate } from '@/lib/utils/date-formatting';
 import { notifyAttentionChanged } from '@/lib/services/notification-service';
 import { photoReviewStatus } from '@/lib/utils/photo-review';
@@ -52,7 +51,7 @@ import { NotFoundError } from '@/lib/validators/errors';
 import { PhotoViewer } from './photo-viewer';
 import { ResultFilesSection } from './result-files-section';
 import { ClinicalNotesField } from './clinical-notes-field';
-import { SubpartInput } from './subpart-suggestions';
+import { DiagnosisField } from './diagnosis-field';
 import { PhotoMoveDialog } from './photo-move-dialog';
 import { HintTooltip } from './hint-tooltip';
 import { BodyMapBadge } from '@/components/patient/body-map-badge';
@@ -117,11 +116,11 @@ export function PhotoDetailDialog({
   const [annotate, setAnnotate] = useState(false);
   const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
 
-  const [subpart, setSubpart] = useState('');
   const [laterality, setLaterality] = useState<Laterality | null>(null);
   const [bodyPart, setBodyPart] = useState<BodyPart | null>(null);
   const [pin, setPin] = useState<Pinpoint | null>(null);
   const [clinicalNotes, setClinicalNotes] = useState('');
+  const [diagnosis, setDiagnosis] = useState<string | null>(null);
   // Patient's display name, for the {patient} token in note templates.
   const [patientName, setPatientName] = useState<string | null>(null);
   const [lesionGroupInput, setLesionGroupInput] = useState('');
@@ -140,7 +139,6 @@ export function PhotoDetailDialog({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const { reviewWarningDays } = useBranding();
-  const { clinician } = useAuth();
 
   // Series picker data: other series names on this patient (chips) and the
   // sibling photos of this photo's saved series (thumbnail strip).
@@ -176,7 +174,6 @@ export function PhotoDetailDialog({
   // Sync form state when the photo changes.
   useEffect(() => {
     if (!photo) return;
-    setSubpart(photo.subpart ?? '');
     setLaterality(photo.laterality);
     setBodyPart(photo.bodyPart);
     setPin(
@@ -185,6 +182,7 @@ export function PhotoDetailDialog({
         : null,
     );
     setClinicalNotes(photo.clinicalNotes ?? '');
+    setDiagnosis(photo.diagnosis ?? null);
     setLesionGroupInput(photo.lesionGroup ?? '');
     setReviewDueInput(photo.reviewDueAt ? format(photo.reviewDueAt, 'yyyy-MM-dd') : '');
     setCaptureDateInput(format(photo.capturedAt, 'yyyy-MM-dd'));
@@ -377,8 +375,8 @@ export function PhotoDetailDialog({
       await photoService.updatePhoto(photo.id, {
         bodyPart,
         laterality: isBilateral ? laterality : null,
-        subpart: subpart.trim() || null,
         clinicalNotes: clinicalNotes.trim() || null,
+        diagnosis: diagnosis?.trim() || null,
         lesionGroup: normalizeLesionGroup(lesionGroupInput),
         reviewDueAt: parsedReviewDue,
         capturedAt: shiftedCapture ?? undefined,
@@ -482,8 +480,8 @@ export function PhotoDetailDialog({
           {/* Metadata form in a wrapper column: an inner scroll region with
               the action bar as a pinned sibling below it. On mobile the image
               row stays visible while the form scrolls under the bar. The
-              column is a real form: Enter in the series/subpart/review-date
-              fields saves (the pinned Save button submits it via form=;
+              column is a real form: Enter in the series/review-date fields
+              saves (the pinned Save button submits it via form=;
               textareas keep Enter for newlines). Every button inside is
               type="button" — only Save submits. */}
           <form
@@ -745,17 +743,12 @@ export function PhotoDetailDialog({
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="photo-subpart">Subpart</Label>
-              <SubpartInput
-                id="photo-subpart"
-                bodyPart={bodyPart}
-                value={subpart}
-                onChange={setSubpart}
-                disabled={isSaving || isDeleting}
-                enabled={clinician?.preferences.showSubpartSuggestions ?? true}
-              />
-            </div>
+            <DiagnosisField
+              id="photo-diagnosis"
+              value={diagnosis}
+              onChange={setDiagnosis}
+              disabled={isSaving || isDeleting}
+            />
 
             <ClinicalNotesField
               id="photo-notes"

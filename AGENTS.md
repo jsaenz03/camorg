@@ -12,7 +12,7 @@ Cloudflare Worker (`activation-server/`).
 
 ## Project structure
 - `app/` — Next.js routes: `(auth)` login/signup; `(dashboard)` patients,
-  photos, compare, settings
+  photos, diagnoses, compare, settings
 - `components/` — `ui/` primitives plus feature components (camera, capture,
   photo, patient, licence, settings, dashboard…)
 - `lib/` — client logic: `db/`, `photo/`, `licence/`, `auth/`, `storage/`,

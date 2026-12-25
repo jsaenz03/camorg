@@ -203,7 +203,6 @@ function CaptureFlow({
       prefill: {
         bodyPart: original.bodyPart,
         laterality: original.laterality ?? undefined,
-        subpart: original.subpart ?? '',
         pinX: original.pinX ?? undefined,
         pinY: original.pinY ?? undefined,
         pinSpace: original.pinSpace ?? undefined,
@@ -596,7 +595,10 @@ function CaptureFlow({
         mimeType: capturedPhoto.blob.type as 'image/jpeg' | 'image/png' | 'image/heic' | 'image/webp',
         bodyPart: formData.bodyPart ?? inherited?.bodyPart ?? null,
         laterality: formData.laterality ?? inherited?.laterality ?? null,
-        subpart: formData.subpart || inherited?.subpart || null,
+        // Subpart text is no longer captured — the body-map pinpoint is the
+        // location detail. A follow-up still inherits the original's text so
+        // old labelled photos keep their wording in the series.
+        subpart: inherited?.subpart || null,
         clinicalNotes: formData.clinicalNotes || null,
         pinX: formData.pinX ?? inherited?.pinX ?? null,
         pinY: formData.pinY ?? inherited?.pinY ?? null,
@@ -748,7 +750,6 @@ function CaptureFlow({
     patientDob: resolved.patientDob,
     bodyPart: resolved.location?.bodyPart ?? undefined,
     laterality: resolved.location?.laterality,
-    subpart: resolved.location?.subpart ?? '',
     pinX: resolved.location?.pinX,
     pinY: resolved.location?.pinY,
     pinSpace: resolved.location?.pinSpace,

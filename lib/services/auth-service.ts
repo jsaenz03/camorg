@@ -106,7 +106,6 @@ function parsePreferences(json: string): Clinician['preferences'] {
       defaultBodyPart: parsed.defaultBodyPart ?? null,
       autoCompressPhotos: parsed.autoCompressPhotos ?? false,
       showDeletedPhotos: parsed.showDeletedPhotos ?? false,
-      showSubpartSuggestions: parsed.showSubpartSuggestions ?? true,
       autoLogoutTimeoutMs: sanitiseAutoLogoutTimeout(parsed.autoLogoutTimeoutMs),
       navLayout:
         parsed.navLayout === 'right' || parsed.navLayout === 'top'
@@ -117,6 +116,10 @@ function parsePreferences(json: string): Clinician['preferences'] {
       photosView: parsed.photosView === 'carousel' ? 'carousel' : 'bento',
       photosGroupByMonth: parsed.photosGroupByMonth === true,
       photosSort: isPhotoSort(parsed.photosSort) ? parsed.photosSort : DEFAULT_PHOTO_SORT,
+      diagnosesRevealIdentity: parsed.diagnosesRevealIdentity === true,
+      diagnosesTabSelection: Array.isArray(parsed.diagnosesTabSelection)
+        ? parsed.diagnosesTabSelection.filter((d): d is string => typeof d === 'string')
+        : null,
       dashboardWidgets: Array.isArray(parsed.dashboardWidgets)
         ? parsed.dashboardWidgets.filter((w): w is string => typeof w === 'string')
         : null,
@@ -127,7 +130,6 @@ function parsePreferences(json: string): Clinician['preferences'] {
       defaultBodyPart: null,
       autoCompressPhotos: false,
       showDeletedPhotos: false,
-      showSubpartSuggestions: true,
       autoLogoutTimeoutMs: null,
       navLayout: 'left',
       uiScale: 100,
@@ -135,6 +137,8 @@ function parsePreferences(json: string): Clinician['preferences'] {
       photosView: 'bento',
       photosGroupByMonth: false,
       photosSort: DEFAULT_PHOTO_SORT,
+      diagnosesRevealIdentity: false,
+      diagnosesTabSelection: null,
       dashboardWidgets: null,
     };
   }

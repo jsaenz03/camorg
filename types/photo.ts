@@ -23,6 +23,8 @@ export interface PhotoRecord {
   laterality: Laterality | null; // Patient's left/right side (bilateral regions only)
   subpart: string | null; // Custom anatomical detail (optional)
   clinicalNotes: string | null; // Free-text clinical observations (optional)
+  diagnosis: string | null; // Clinician-authored diagnosis label (optional);
+  // the clinician's own record — the app never suggests one
 
   // Exact pinpoint mark (migration 016): normalized 0..1 coordinates of the X
   // on the body-map diagram, plus which diagram they belong to and which face

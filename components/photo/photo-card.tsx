@@ -115,6 +115,9 @@ interface PhotoCardProps {
   /** Compare affordance: a pill in the hover overlay that hands this tile
       to the compare dialog. Undefined = no pill (galleries without one). */
   onCompare?: () => void;
+  /** Cross-patient identity caption: initials (redacted) or the revealed
+      full name. Undefined = caption unchanged (patient-scoped galleries). */
+  identityLabel?: string;
   /** Set when this tile anchors a series stack (the bento): renders the
       count chip and makes activation filter the gallery to that series,
       not open this photo alone. */
@@ -138,6 +141,7 @@ export function PhotoCard({
   selection,
   onSaved,
   onCompare,
+  identityLabel,
   stackCount,
   className,
   fillContainer = false,
@@ -541,8 +545,15 @@ export function PhotoCard({
           <Badge variant="secondary" className="shrink-0">
             {bodyPartDisplayLabel(photo.bodyPart, photo.laterality)}
           </Badge>
-          <span className="truncate text-xs text-muted-foreground" title={formatCaptureDate(photo.capturedAt)}>
-            {formatRelativeTime(photo.capturedAt)}
+          <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            {identityLabel && (
+              <span className="truncate font-medium text-foreground/80" title={identityLabel}>
+                {identityLabel}
+              </span>
+            )}
+            <span className="shrink-0" title={formatCaptureDate(photo.capturedAt)}>
+              {formatRelativeTime(photo.capturedAt)}
+            </span>
           </span>
         </div>
       </button>
