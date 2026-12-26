@@ -99,16 +99,24 @@ export function DiagnosisField({ id, value, onChange, disabled = false }: Diagno
     }
   }
 
-  /** With the list open, digits 1–9 apply the numbered row — the number
-   *  badge on each row is the shortcut binding. Scoped to this input, so
-   *  nothing else on the page reacts. */
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (!open || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  /** The modal popover keeps focus (and pointer events) inside its own
+   *  content — the diagnosis input can't see keystrokes while the list is
+   *  open — so the 1–9 shortcuts are wired on the popover content, where
+   *  every keypress while the list is open lands. */
+  function applyNumberedPreset(e: React.KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (!/^[1-9]$/.test(e.key)) return;
     const preset = list[Number(e.key) - 1];
     if (!preset) return;
     e.preventDefault();
     applyPreset(preset.name);
+  }
+
+  /** Same shortcuts when focus stays in the input (list closed — the keys
+   *  do nothing there — or a non-modal context). */
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (!open) return;
+    applyNumberedPreset(e);
   }
 
   return (
@@ -139,7 +147,11 @@ export function DiagnosisField({ id, value, onChange, disabled = false }: Diagno
               Presets
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-72 p-1">
+          <PopoverContent
+            align="end"
+            className="w-72 p-1"
+            onKeyDown={applyNumberedPreset}
+          >
             {presets === null ? (
               <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" /> Loading…

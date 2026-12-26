@@ -8,7 +8,8 @@
  * pool (usually one patient's photos) via a thumbnail picker modal. A body
  * part and a lesion-series (linkage) filter narrow both pools at once, each
  * dropdown pruned to the choices the other filter still allows — so the
- * linked before/after chains are easy to isolate. An anchor toggle controls
+ * linked before/after chains are easy to isolate (hidden with showFilters,
+ * where the pool is already scoped). An anchor toggle controls
  * the viewport link: anchored (the default) a drag or scroll on either photo
  * moves both together; unanchored each pane pans and zooms freely — and
  * re-anchoring makes the next gesture move them together from wherever they
@@ -72,8 +73,12 @@ interface PhotoCompareViewProps {
   /** Picker labels — name the patient (Compare page) or the role (dialog). */
   leftLabel: string;
   rightLabel: string;
-  /** Seed body-part filter (Compare page deep link ?part=). */
-  initialPart?: BodyPart | 'all';
+  /** Show the body-part/series filter dropdowns (default). The Compare page
+      hides them: its pools are already scoped by the entity pickers, and the
+      pane's thumbnail picker covers precise choice. The filters stay on the
+      patient's before/after dialog, where they isolate a series in a large
+      pool. */
+  showFilters?: boolean;
   /** Opened from a photo's Compare action: the left pane seeds on this photo
       (its predecessor) instead of the pool's newest. Validated against the
       pool — a stale id falls back to the default seed rather than blanking. */
@@ -87,7 +92,17 @@ interface PhotoCompareViewProps {
 
 function photoLabel(photo: PhotoRecord): string {
   const part = bodyPartDisplayLabel(photo.bodyPart, photo.laterality);
-  return `${format(photo.capturedAt, 'd MMM yyyy')} · ${part}${photo.subpart ? ` · ${photo.subpart}` : ''}${photo.lesionGroup ? ` · ${photo.lesionGroup}` : ''}`;
+  // Cross-patient pools (diagnosis picks on the Compare page) carry the
+  // patient name on the record — lead with whose photo it is.
+  const who = patientNameOf(photo);
+  return `${who ? `${who} · ` : ''}${format(photo.capturedAt, 'd MMM yyyy')} · ${part}${photo.subpart ? ` · ${photo.subpart}` : ''}${photo.lesionGroup ? ` · ${photo.lesionGroup}` : ''}`;
+}
+
+/** The joined patient name when the pool's records carry one
+    (PhotoWithPatient — diagnosis pools), empty on patient-scoped pools. */
+function patientNameOf(photo: PhotoRecord): string {
+  const name = (photo as PhotoRecord & { patientName?: unknown }).patientName;
+  return typeof name === 'string' ? name : '';
 }
 
 export function PhotoCompareView({
@@ -95,15 +110,16 @@ export function PhotoCompareView({
   rightPool,
   leftLabel,
   rightLabel,
-  initialPart = 'all',
+  showFilters = true,
   initialLeftId,
   initialRightId,
   className,
 }: PhotoCompareViewProps) {
-  // Cascade filters: the part dropdown lists the parts the current series
-  // filter still covers, the series dropdown the series under the current
-  // part — each prunes the other's choices and both pools.
-  const [partFilter, setPartFilter] = useState<ComparePartFilter>(initialPart);
+  // Cascade filters (shown on the patient dialog; the Compare page hides
+  // them): the part dropdown lists the parts the current series filter
+  // still covers, the series dropdown the series under the current part —
+  // each prunes the other's choices and both pools.
+  const [partFilter, setPartFilter] = useState<ComparePartFilter>('all');
   const [seriesFilter, setSeriesFilter] = useState<CompareSeriesFilter>('all');
 
   const leftSorted = useMemo(
@@ -419,6 +435,7 @@ export function PhotoCompareView({
         )}
         {photo && (
           <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-1 text-xs text-white">
+            {patientNameOf(photo) ? `${patientNameOf(photo)} · ` : ''}
             {format(photo.capturedAt, 'd MMM yyyy, HH:mm')}
           </span>
         )}
@@ -565,8 +582,12 @@ export function PhotoCompareView({
   return (
     <div ref={rootRef} className={cn('flex min-h-0 flex-1 flex-col gap-3', className)}>
       <div className="flex flex-wrap items-end gap-3">
-        {filterSelect('Body part', partFilter, setPartFilter, partOptions, 'All body parts', (p) => BodyPartLabels[p as BodyPart] ?? p)}
-        {filterSelect('Link series', seriesFilter, setSeriesFilter, seriesOptions, 'All series', (s) => s)}
+        {showFilters && (
+          <>
+            {filterSelect('Body part', partFilter, setPartFilter, partOptions, 'All body parts', (p) => BodyPartLabels[p as BodyPart] ?? p)}
+            {filterSelect('Link series', seriesFilter, setSeriesFilter, seriesOptions, 'All series', (s) => s)}
+          </>
+        )}
         {picker('left', leftLabel, left)}
         {picker('right', rightLabel, right)}
         <div className="flex flex-col gap-1">

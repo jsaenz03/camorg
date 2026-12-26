@@ -39,7 +39,7 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   {
     id: 'stats',
     label: 'Stats overview',
-    description: 'Patients, photos and review KPIs.',
+    description: 'Patients, photos, diagnoses and capture KPIs.',
     span: 3,
   },
   {
@@ -62,8 +62,8 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   },
   {
     id: 'chart-body-part',
-    label: 'Photos by body part',
-    description: 'Where photos are being taken.',
+    label: 'Distribution',
+    description: 'Donut charts by body part or diagnosis label.',
     span: 1,
   },
   {

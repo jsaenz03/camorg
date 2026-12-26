@@ -48,8 +48,8 @@ interface PhotoCarouselViewProps {
   /** Photos in their display order — the host sorts them (toolbar's Sort
       control); the rows read left → right in exactly that order. */
   photos: PhotoRecord[];
-  /** Clicking a thumbnail — the host opens compare on the photo (it vs its
-      predecessor, routed through PhotoTimeline's compare handler). */
+  /** Clicking a thumbnail — compare (the photo beside its predecessor,
+      the photos pages' and diagnoses tab's behaviour). */
   onPhotoClick: (photo: PhotoRecord) => void;
   /** One row per month (newest on top) instead of one continuous strip. */
   groupByMonth: boolean;

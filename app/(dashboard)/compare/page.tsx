@@ -3,109 +3,116 @@
 /**
  * Compare page
  *
- * Cross-patient lesion comparison. Pick a reference patient and a
- * comparison patient (the same patient twice gives the before/after
- * workflow), then choose which captures fill each pane — part and
- * lesion-series filters live inside the shared compare view. Static-export
- * friendly: /compare?patient=<id>&part=<bodyPart> preselects the pickers.
+ * Cross-patient lesion comparison. Each pane picks a source with a
+ * search-as-you-type combobox — a patient (their photos) or a recorded
+ * diagnosis (every photo carrying that label across patients) — so a
+ * lesion can be held against diagnosed examples or another patient's.
+ * The same patient twice gives the before/after workflow. Static-export
+ * friendly: /compare?patient=<id> preselects the Reference pane.
  */
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Columns2, Users } from 'lucide-react';
-import { BODY_PARTS, type BodyPart } from '@/types/body-part';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState } from '@/components/empty-state';
 import { PhotoCompareView } from '@/components/photo/photo-compare-view';
+import {
+  CompareEntityPicker,
+  type CompareEntityMode,
+} from '@/components/photo/compare-entity-picker';
 import { usePatients } from '@/lib/hooks/use-patients';
 import { usePhotos } from '@/lib/hooks/use-photos';
-import { Label } from '@/components/ui/label';
+import { useAllPhotos } from '@/lib/hooks/use-all-photos';
+import { groupByDiagnosis } from '@/lib/utils/diagnosis-groups';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 
 function CompareView() {
   const searchParams = useSearchParams();
   const { patients, isLoading: patientsLoading } = usePatients({ includeArchived: true });
+  // Diagnosis pools: the labelled set across patients (same source as the
+  // Diagnoses tab — joined patient names let the panes say whose photo it is).
+  const {
+    photos: labelledPhotos,
+    isLoading: labelledLoading,
+    error: labelledError,
+    refresh: refreshLabelled,
+  } = useAllPhotos({ pageSize: 400 });
 
-  const [patientAId, setPatientAId] = useState<string | null>(null);
-  const [patientBId, setPatientBId] = useState<string | null>(null);
-  // Deep-link seed for the view's part filter (?part=<bodyPart>).
-  const [initialPart] = useState<BodyPart | 'all'>(() => {
-    const requested = searchParams.get('part');
-    return requested && (BODY_PARTS as string[]).includes(requested)
-      ? (requested as BodyPart)
-      : 'all';
-  });
+  // Each pane has a source mode (patients | diagnoses) and a pick — a
+  // patient id or a diagnosis label, interpreted by the mode.
+  const [modeA, setModeA] = useState<CompareEntityMode>('patients');
+  const [modeB, setModeB] = useState<CompareEntityMode>('patients');
+  const [pickA, setPickA] = useState<string | null>(() => searchParams.get('patient'));
+  const [pickB, setPickB] = useState<string | null>(null);
 
-  // Reference patient: keep a valid deep-linked pick, otherwise the first
-  // patient that actually has photos.
+  // Reference pick: keep a valid deep-linked patient, otherwise the first
+  // patient that actually has photos. (Re-seeds when a pane returns from
+  // diagnosis mode to patients with nothing chosen.)
   useEffect(() => {
-    if (patientsLoading || patients.length === 0) return;
-    setPatientAId((cur) => {
+    if (modeA !== 'patients' || patientsLoading || patients.length === 0) return;
+    setPickA((cur) => {
       if (cur && patients.some((p) => p.id === cur)) return cur;
       const withPhotos = patients.filter((p) => p.photoCount > 0);
       return withPhotos[0]?.id ?? patients[0].id;
     });
-  }, [patientsLoading, patients]);
+  }, [modeA, patientsLoading, patients]);
 
-  // Comparison patient: the next patient with photos, so the page opens on
-  // a genuine cross-patient pair; with a single patient it degrades to the
+  // Comparison pick: the next patient with photos, so the page opens on a
+  // genuine cross-patient pair; with a single patient it degrades to the
   // before/after workflow.
   useEffect(() => {
-    if (patientsLoading || patients.length === 0) return;
-    setPatientBId((cur) => {
+    if (modeB !== 'patients' || patientsLoading || patients.length === 0) return;
+    setPickB((cur) => {
       if (cur && patients.some((p) => p.id === cur)) return cur;
-      const others = patients.filter((p) => p.photoCount > 0 && p.id !== patientAId);
+      const others = patients.filter((p) => p.photoCount > 0 && p.id !== pickA);
       return (
-        others[0]?.id ?? patients.find((p) => p.id !== patientAId)?.id ?? patientAId ?? null
+        others[0]?.id ?? patients.find((p) => p.id !== pickA)?.id ?? pickA ?? null
       );
     });
-  }, [patientsLoading, patients, patientAId]);
+  }, [modeB, patientsLoading, patients, pickA]);
 
-  const patientA = patients.find((p) => p.id === patientAId) ?? null;
-  const patientB = patients.find((p) => p.id === patientBId) ?? null;
-
-  // The shared view owns the part/series filters (they prune its own pools),
-  // so the page fetches each patient's full photo set.
-  const left = usePhotos({ patientId: patientAId ?? undefined });
-  const right = usePhotos({ patientId: patientBId ?? undefined });
-
-  const patientPicker = (
-    label: string,
-    value: string | null,
-    onChange: (id: string) => void,
-    which: string,
-  ) => (
-    <div className="space-y-1.5">
-      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
-      <Select value={value ?? undefined} onValueChange={onChange}>
-        {/* w-full: the grid cell reserves the width, so picking a patient
-            with a longer name doesn't resize the picker. */}
-        <SelectTrigger aria-label={which} className="w-full">
-          <SelectValue placeholder="Choose a patient" />
-        </SelectTrigger>
-        <SelectContent>
-          {patients.map((p) => (
-            <SelectItem key={p.id} value={p.id}>
-              {p.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+  // Diagnosis labels for the pickers (label + count), and the pool for a
+  // picked label — same grouping as the Diagnoses tab (exact-string match).
+  const diagnosisGroups = useMemo(() => groupByDiagnosis(labelledPhotos), [labelledPhotos]);
+  const diagnoses = useMemo(
+    () => diagnosisGroups.map((g) => ({ label: g.diagnosis, count: g.photos.length })),
+    [diagnosisGroups],
   );
+  const poolForDiagnosis = useMemo(() => {
+    const byLabel = new Map(diagnosisGroups.map((g) => [g.diagnosis, g.photos]));
+    return (pick: string | null) => (pick ? (byLabel.get(pick) ?? []) : []);
+  }, [diagnosisGroups]);
+
+  // Patient pools come from the patient-scoped hook (mode-gated: a pane in
+  // diagnosis mode fetches nothing); diagnosis pools slice the labelled set.
+  const leftPatient = usePhotos({ patientId: modeA === 'patients' ? (pickA ?? undefined) : undefined });
+  const rightPatient = usePhotos({ patientId: modeB === 'patients' ? (pickB ?? undefined) : undefined });
+
+  const leftPool = modeA === 'patients' ? leftPatient.photos : poolForDiagnosis(pickA);
+  const rightPool = modeB === 'patients' ? rightPatient.photos : poolForDiagnosis(pickB);
+  const poolsLoading =
+    patientsLoading ||
+    labelledLoading ||
+    (modeA === 'patients' && leftPatient.isLoading) ||
+    (modeB === 'patients' && rightPatient.isLoading);
+
+  const labelFor = (title: string, mode: CompareEntityMode, pick: string | null) => {
+    if (mode === 'patients') {
+      const name = patients.find((p) => p.id === pick)?.name;
+      return name ? `${title} — ${name}` : title;
+    }
+    return pick ? `${title} — ${pick}` : title;
+  };
+
+  const displayFor = (mode: CompareEntityMode, pick: string | null) =>
+    mode === 'patients' ? (patients.find((p) => p.id === pick)?.name ?? null) : pick;
 
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8 md:px-6 md:py-10">
       <PageHeader
         title="Compare"
-        description="Put lesions side by side across patients — or the same patient over time."
+        description="Put lesions side by side — across patients, against a recorded diagnosis, or the same patient over time."
       />
 
       {patientsLoading ? (
@@ -126,23 +133,41 @@ function CompareView() {
       ) : (
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
-            {patientPicker('Reference patient', patientAId, setPatientAId, 'Reference patient')}
-            {patientPicker('Comparison patient', patientBId, setPatientBId, 'Comparison patient')}
+            <CompareEntityPicker
+              label="Reference"
+              mode={modeA}
+              onModeChange={setModeA}
+              display={displayFor(modeA, pickA)}
+              value={pickA}
+              onSelect={setPickA}
+              patients={patients}
+              diagnoses={diagnoses}
+            />
+            <CompareEntityPicker
+              label="Comparison"
+              mode={modeB}
+              onModeChange={setModeB}
+              display={displayFor(modeB, pickB)}
+              value={pickB}
+              onSelect={setPickB}
+              patients={patients}
+              diagnoses={diagnoses}
+            />
           </div>
 
           <div className="flex h-[64dvh] min-h-[420px] flex-col">
-            {left.isLoading || right.isLoading ? (
+            {poolsLoading ? (
               <div className="grid h-full grid-cols-2 gap-2 rounded-lg border">
                 <Skeleton className="h-full w-full rounded-none" />
                 <Skeleton className="h-full w-full rounded-none" />
               </div>
             ) : (
               <PhotoCompareView
-                leftPool={left.photos}
-                rightPool={right.photos}
-                leftLabel={`Reference — ${patientA?.name ?? ''}`}
-                rightLabel={`Comparison — ${patientB?.name ?? ''}`}
-                initialPart={initialPart}
+                leftPool={leftPool}
+                rightPool={rightPool}
+                leftLabel={labelFor('Reference', modeA, pickA)}
+                rightLabel={labelFor('Comparison', modeB, pickB)}
+                showFilters={false}
               />
             )}
           </div>
@@ -153,6 +178,16 @@ function CompareView() {
             off to frame each photo on its own.
           </p>
         </>
+      )}
+      {/* Patient-mode comparing survives a labelled-photos load failure — a
+          diagnosis-mode pane just shows an empty pool until this retry lands. */}
+      {labelledError && !patientsLoading && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Diagnosis search is unavailable ({labelledError.message}) —{' '}
+          <button type="button" className="text-primary underline" onClick={() => void refreshLabelled()}>
+            retry
+          </button>
+        </p>
       )}
     </div>
   );

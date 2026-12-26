@@ -116,7 +116,8 @@ function parsePreferences(json: string): Clinician['preferences'] {
       photosView: parsed.photosView === 'carousel' ? 'carousel' : 'bento',
       photosGroupByMonth: parsed.photosGroupByMonth === true,
       photosSort: isPhotoSort(parsed.photosSort) ? parsed.photosSort : DEFAULT_PHOTO_SORT,
-      diagnosesRevealIdentity: parsed.diagnosesRevealIdentity === true,
+      diagnosesView: parsed.diagnosesView === 'carousel' ? 'carousel' : 'grid',
+      diagnosesSort: isPhotoSort(parsed.diagnosesSort) ? parsed.diagnosesSort : DEFAULT_PHOTO_SORT,
       diagnosesTabSelection: Array.isArray(parsed.diagnosesTabSelection)
         ? parsed.diagnosesTabSelection.filter((d): d is string => typeof d === 'string')
         : null,
@@ -137,7 +138,8 @@ function parsePreferences(json: string): Clinician['preferences'] {
       photosView: 'bento',
       photosGroupByMonth: false,
       photosSort: DEFAULT_PHOTO_SORT,
-      diagnosesRevealIdentity: false,
+      diagnosesView: 'grid',
+      diagnosesSort: DEFAULT_PHOTO_SORT,
       diagnosesTabSelection: null,
       dashboardWidgets: null,
     };

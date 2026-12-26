@@ -5,7 +5,10 @@
  * metadata, inline edit of diagnosis + clinical notes + lesion series, a body
  * map showing where on the patient the photo was taken, a one-click "mark
  * reviewed" (counts for the photo AND the patient), and soft-delete with a
- * confirmation step. Soft-deleted photos offer Restore instead. "Annotate"
+ * confirmation step. Soft-deleted photos offer Restore instead. The header
+ * names the patient — the eye toggle redacts it to initials + age for the
+ * consult case — and Compare opens the two-pane viewer on this photo vs its
+ * predecessor. "Annotate"
  * replaces the dialog with a fullscreen filerobot editor (text/arrows/shapes)
  * — dynamically imported, and deliberately NOT nested in the Radix dialog:
  * the editor portals its save-modal/popovers/text-input to document.body,
@@ -23,12 +26,15 @@ import {
   ArchiveRestore,
   CalendarCheck,
   Camera,
+  Columns2,
   FolderInput,
   Link2,
   Loader2,
   PenLine,
   Save,
   Trash2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import type { PhotoRecord } from '@/types/photo';
 import { normalizeLesionGroup } from '@/lib/utils/lesion-group';
@@ -43,12 +49,19 @@ import {
 } from '@/types/body-part';
 import { photoService } from '@/lib/services/photo-service';
 import { patientService } from '@/lib/services/patient-service';
-import { formatCaptureDate, shiftCaptureDate } from '@/lib/utils/date-formatting';
+import {
+  formatCaptureDate,
+  formatDateOfBirth,
+  shiftCaptureDate,
+} from '@/lib/utils/date-formatting';
+import { patientAgeYears, patientInitials } from '@/lib/utils/patient-initials';
+import { comparePredecessor } from '@/lib/photo-compare';
 import { notifyAttentionChanged } from '@/lib/services/notification-service';
 import { photoReviewStatus } from '@/lib/utils/photo-review';
 import { useBranding } from '@/components/branding-boot';
 import { NotFoundError } from '@/lib/validators/errors';
 import { PhotoViewer } from './photo-viewer';
+import { PhotoCompareDialog } from './photo-compare-dialog';
 import { ResultFilesSection } from './result-files-section';
 import { ClinicalNotesField } from './clinical-notes-field';
 import { DiagnosisField } from './diagnosis-field';
@@ -121,8 +134,20 @@ export function PhotoDetailDialog({
   const [pin, setPin] = useState<Pinpoint | null>(null);
   const [clinicalNotes, setClinicalNotes] = useState('');
   const [diagnosis, setDiagnosis] = useState<string | null>(null);
-  // Patient's display name, for the {patient} token in note templates.
+  // Patient's display name, for the {patient} token in note templates and
+  // the header identity; the DOB feeds the redacted chip's age.
   const [patientName, setPatientName] = useState<string | null>(null);
+  const [patientDob, setPatientDob] = useState<Date | null>(null);
+  // Header redaction (the consult case: showing a patient their lesion's
+  // look-alikes). Starts redacted — initials + age only — and the eye
+  // reveals the full name and DOB when the clinician wants it. Session-local.
+  const [redacted, setRedacted] = useState(true);
+  // Compare: this photo vs its predecessor in the patient's pool, in the
+  // shared two-pane dialog (fetched on first open — the dialog only knows
+  // one photo).
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [comparePhotos, setComparePhotos] = useState<PhotoRecord[] | null>(null);
+  const [isLoadingCompare, setIsLoadingCompare] = useState(false);
   const [lesionGroupInput, setLesionGroupInput] = useState('');
   const [reviewDueInput, setReviewDueInput] = useState('');
   // 'yyyy-MM-dd' from the capture-date input; saved only when the day
@@ -190,6 +215,7 @@ export function PhotoDetailDialog({
     setConfirmDelete(false);
     setAnnotate(false);
     setReviewOffer(null);
+    setRedacted(true);
   }, [photo]);
 
   // Series-name chips for this patient (the strip below covers siblings).
@@ -210,21 +236,29 @@ export function PhotoDetailDialog({
     };
   }, [photoPatientId]);
 
-  // Patient display name — the {patient} token in note templates. Best-effort:
-  // a failed lookup just leaves the token literal in the note.
+  // Patient display name — the {patient} token in note templates and the
+  // header identity. Best-effort: a failed lookup just leaves the token
+  // literal in the note and the header without a name.
   useEffect(() => {
     if (!photoPatientId) {
       setPatientName(null);
+      setPatientDob(null);
       return;
     }
     let mounted = true;
     patientService
       .getPatientById(photoPatientId)
       .then((patient) => {
-        if (mounted) setPatientName(patient?.name ?? null);
+        if (mounted) {
+          setPatientName(patient?.name ?? null);
+          setPatientDob(patient?.dateOfBirth ?? null);
+        }
       })
       .catch(() => {
-        if (mounted) setPatientName(null);
+        if (mounted) {
+          setPatientName(null);
+          setPatientDob(null);
+        }
       });
     return () => {
       mounted = false;
@@ -257,6 +291,9 @@ export function PhotoDetailDialog({
 
   // Live body part: the picker edits it locally and Save commits it.
   const isBilateral = bodyPart ? BILATERAL_BODY_PARTS.has(bodyPart) : false;
+
+  // Redacted header chip age (null when the DOB is unknown or impossible).
+  const patientAge = patientDob ? patientAgeYears(patientDob) : null;
 
   const photoAlt = `Photo of ${bodyPartDisplayLabel(photo.bodyPart, photo.laterality)}${photo.subpart ? `, ${photo.subpart}` : ''}`;
 
@@ -308,6 +345,30 @@ export function PhotoDetailDialog({
       toast.error(err instanceof Error ? err.message : 'Failed to save annotation');
     } finally {
       setIsSavingAnnotation(false);
+    }
+  }
+
+  /** Open the two-pane compare on this photo vs its predecessor (the same
+   *  rule as the galleries' Compare pill). The patient's pool is fetched on
+   *  first open — the earliest capture has nothing to stand beside it. */
+  async function openCompare() {
+    if (!photo?.patientId) return;
+    setIsLoadingCompare(true);
+    try {
+      const photos = await photoService.getPhotosByPatient(photo.patientId);
+      const sorted = [...photos].sort((a, b) => b.capturedAt.getTime() - a.capturedAt.getTime());
+      if (!comparePredecessor(photo, sorted)) {
+        toast.info(
+          'This is the earliest photo for this patient — nothing to compare it against yet.',
+        );
+        return;
+      }
+      setComparePhotos(sorted);
+      setCompareOpen(true);
+    } catch {
+      toast.error('Failed to load the patient’s photos');
+    } finally {
+      setIsLoadingCompare(false);
     }
   }
 
@@ -429,6 +490,21 @@ export function PhotoDetailDialog({
       <DialogContent className="flex max-h-[95dvh] w-full flex-col overflow-hidden p-0 sm:max-w-3xl md:max-w-4xl lg:max-w-5xl">
         <DialogHeader className="shrink-0 border-b p-4 sm:p-6">
           <DialogTitle className="flex flex-wrap items-center gap-2 pr-8 text-base">
+            {/* Patient identity leads the header; the eye redacts it to
+                initials + age for the consult case (showing a patient this
+                lesion's look-alikes). */}
+            {patientName && (
+              <span className="flex min-w-0 items-center gap-1.5 text-sm">
+                <span className="truncate font-semibold">{redacted ? patientInitials(patientName) : patientName}</span>
+                <span className="shrink-0 font-normal text-muted-foreground">
+                  {redacted
+                    ? (patientAge !== null ? `· ${patientAge}` : null)
+                    : patientDob
+                      ? `· DOB ${formatDateOfBirth(patientDob)}`
+                      : null}
+                </span>
+              </span>
+            )}
             <Badge variant="secondary">
               {bodyPartDisplayLabel(photo.bodyPart, photo.laterality)}
             </Badge>
@@ -437,6 +513,22 @@ export function PhotoDetailDialog({
             <span className="text-muted-foreground font-normal">
               {formatCaptureDate(photo.capturedAt)}
             </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="mr-2 size-7 shrink-0"
+              aria-label={redacted ? 'Show patient details' : 'Hide patient details'}
+              aria-pressed={redacted}
+              title={
+                redacted
+                  ? 'Show name and date of birth'
+                  : 'Show only initials and age — hide name and date of birth'
+              }
+              onClick={() => setRedacted((r) => !r)}
+            >
+              {redacted ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </Button>
           </DialogTitle>
           <DialogDescription className="sr-only">
             Photo details and metadata
@@ -459,17 +551,36 @@ export function PhotoDetailDialog({
                   className="h-full w-full"
                 />
                 {!photo.isDeleted && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="absolute left-3 top-3 gap-1.5"
-                    disabled={isSaving || isDeleting || isSavingAnnotation}
-                    onClick={() => setAnnotate(true)}
-                  >
-                    <PenLine className="size-4" />
-                    Annotate
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="absolute left-3 top-3 gap-1.5"
+                      disabled={isSaving || isDeleting || isSavingAnnotation}
+                      onClick={() => setAnnotate(true)}
+                    >
+                      <PenLine className="size-4" />
+                      Annotate
+                    </Button>
+                    {/* Opposite corner: this photo vs its predecessor, in the
+                        shared two-pane compare dialog. */}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="absolute right-3 top-3 gap-1.5"
+                      disabled={isSaving || isDeleting || isSavingAnnotation || isLoadingCompare}
+                      onClick={() => void openCompare()}
+                    >
+                      {isLoadingCompare ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Columns2 className="size-4" />
+                      )}
+                      Compare
+                    </Button>
+                  </>
                 )}
               </>
             ) : (
@@ -829,6 +940,14 @@ export function PhotoDetailDialog({
           </div>
           </form>
         </div>
+        {photo && (
+          <PhotoCompareDialog
+            photos={comparePhotos ?? []}
+            open={compareOpen}
+            onOpenChange={setCompareOpen}
+            focusPhotoId={photo.id}
+          />
+        )}
         {photo && (
           <PhotoMoveDialog
             photo={photo}

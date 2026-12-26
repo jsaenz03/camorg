@@ -74,7 +74,7 @@ export function PhotosOverTimeChart({ photos }: PhotosOverTimeChartProps) {
   const isEmpty = data.every((d) => d.count === 0);
 
   return (
-    <Card className="flex flex-col">
+    <Card className="flex h-full flex-col">
       <CardHeader>
         <CardTitle className="text-base">Photos captured</CardTitle>
         <CardDescription>Daily capture activity</CardDescription>

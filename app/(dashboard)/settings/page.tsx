@@ -32,6 +32,7 @@ import { LicencePanel } from '@/components/settings/licence-panel';
 import { DiagnosticsPanel } from '@/components/settings/diagnostics-panel';
 import { UpdatesCard } from '@/components/settings/updates-card';
 import { NoteTemplatesPanel } from '@/components/settings/note-templates-panel';
+import { DiagnosisTemplatesPanel } from '@/components/settings/diagnosis-templates-panel';
 import { PageHeader } from '@/components/page-header';
 
 import {
@@ -137,7 +138,20 @@ function SettingsContent() {
         </TabsContent>
 
         <TabsContent value="templates" className="mt-6">
-          <NoteTemplatesPanel />
+          {/* Templates has its own two sections — note quick-text and the
+              diagnosis vocabulary the photo detail's Presets picker offers. */}
+          <Tabs defaultValue="notes">
+            <TabsList>
+              <TabsTrigger value="notes">Note templates</TabsTrigger>
+              <TabsTrigger value="diagnoses">Diagnosis templates</TabsTrigger>
+            </TabsList>
+            <TabsContent value="notes" className="mt-4">
+              <NoteTemplatesPanel />
+            </TabsContent>
+            <TabsContent value="diagnoses" className="mt-4">
+              <DiagnosisTemplatesPanel />
+            </TabsContent>
+          </Tabs>
         </TabsContent>
 
         {isAdmin && (

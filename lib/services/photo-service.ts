@@ -20,6 +20,9 @@ export interface PhotoSummary {
   patientId: string;
   patientName: string;
   bodyPart: BodyPart | null;
+  /** Recorded diagnosis label; null = unlabelled. Feeds the dashboard's
+   *  Diagnoses card (labelled share + top labels). */
+  diagnosis: string | null;
   capturedAt: Date;
   isDeleted: boolean;
 }
@@ -927,7 +930,7 @@ export class PhotoService implements IPhotoService {
       access.sql,
     );
     const rows = await db.select<Record<string, unknown>[]>(
-      `SELECT ph.id, ph.patient_id, ph.body_part, ph.captured_at, ph.is_deleted,
+      `SELECT ph.id, ph.patient_id, ph.body_part, ph.diagnosis, ph.captured_at, ph.is_deleted,
               p.name AS patient_name
          FROM photos ph
          JOIN patients p ON p.id = ph.patient_id
@@ -940,6 +943,7 @@ export class PhotoService implements IPhotoService {
       patientId: row.patient_id as string,
       patientName: (row.patient_name as string) ?? 'Unknown patient',
       bodyPart: (row.body_part as BodyPart | null) ?? null,
+      diagnosis: (row.diagnosis as string | null) ?? null,
       capturedAt: new Date(row.captured_at as number),
       isDeleted: Boolean(row.is_deleted),
     }));

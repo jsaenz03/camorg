@@ -86,6 +86,10 @@ function PickerCell({
         )}
       </div>
       <span className="block truncate px-1.5 py-1 text-xs text-muted-foreground">
+        {/* Cross-patient pools (diagnosis picks) carry the patient name —
+            lead with whose photo it is. */}
+        {typeof (photo as PhotoRecord & { patientName?: unknown }).patientName === 'string' &&
+          `${(photo as PhotoRecord & { patientName: string }).patientName} · `}
         {format(photo.capturedAt, 'd MMM yyyy')} · {part}
         {photo.subpart ? ` · ${photo.subpart}` : ''}
       </span>
@@ -131,7 +135,7 @@ export function PhotoComparePickerDialog({
         <div className="min-h-0 flex-1 overflow-y-auto">
           {pool.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
-              No photos match the current part and series filters.
+              No photos to choose from.
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">

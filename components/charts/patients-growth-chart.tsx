@@ -67,7 +67,7 @@ export function PatientsGrowthChart({ patients }: PatientsGrowthChartProps) {
   }, [patients]);
 
   return (
-    <Card className="flex flex-col">
+    <Card className="flex h-full flex-col">
       <CardHeader>
         <CardTitle className="text-base">Patient growth</CardTitle>
         <CardDescription>Cumulative patients registered</CardDescription>

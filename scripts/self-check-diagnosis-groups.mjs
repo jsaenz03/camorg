@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { groupByDiagnosis, DIAGNOSIS_GROUP_CAP } from '../lib/utils/diagnosis-groups.ts';
-import { patientInitials } from '../lib/utils/patient-initials.ts';
+import { patientInitials, patientAgeYears } from '../lib/utils/patient-initials.ts';
 import { STARTER_DIAGNOSES, STARTER_NAMESPACE } from '../lib/utils/diagnosis-starters.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -86,6 +86,29 @@ assert.equal(patientInitials('  Jane   Citizen '), 'JC', 'extra whitespace colla
 assert.equal(patientInitials(''), '?', 'blank → placeholder');
 assert.equal(patientInitials('   '), '?', 'whitespace-only → placeholder');
 
+// Redacted-header age (photo detail: "JC · 68").
+assert.equal(
+  patientAgeYears(new Date(1958, 2, 3), new Date(2026, 11, 26)),
+  68,
+  'birthday already passed this year',
+);
+assert.equal(
+  patientAgeYears(new Date(1958, 11, 30), new Date(2026, 11, 26)),
+  67,
+  'birthday still ahead this year',
+);
+assert.equal(
+  patientAgeYears(new Date(1958, 11, 26), new Date(2026, 11, 26)),
+  68,
+  'birthday today counts as completed',
+);
+assert.equal(
+  patientAgeYears(new Date(2026, 11, 20), new Date(2026, 11, 26)),
+  0,
+  'days old floors to 0',
+);
+assert.equal(patientAgeYears(new Date(2027, 0, 1), new Date(2026, 11, 26)), null, 'future DOB → null');
+
 // ---------- wiring: migration, registration, service, field, page, prefs ----------
 
 const migration = read('src-tauri/migrations/030_photo_diagnosis.sql');
@@ -109,13 +132,13 @@ assert.match(libRs, /version:\s*29[\s\S]*?029_placeholder\.sql/, 'lib.rs registe
 assert.match(libRs, /version:\s*30[\s\S]*?030_photo_diagnosis\.sql/, 'lib.rs registers migration 30');
 
 const service = read('lib/services/diagnosis-service.ts');
-for (const needle of ['listPresets', 'addPreset', 'deletePreset', 'INSERT OR REPLACE INTO diagnosis_presets']) {
+for (const needle of ['listPresets', 'addPreset', 'deletePreset', 'restoreStarters', 'INSERT OR REPLACE INTO diagnosis_presets']) {
   assert.ok(service.includes(needle), `diagnosis-service exposes ${needle}`);
 }
 assert.equal(
   (service.match(/await ensureWritable/g) || []).length,
-  3,
-  'writable gate on seeding + the two management mutations',
+  4,
+  'writable gate on seeding + the three management mutations (add, delete, restore starters)',
 );
 assert.ok(
   service.includes('is_deleted = 1'),
@@ -139,7 +162,7 @@ assert.ok(dialog.includes('DiagnosisField'), 'edit-photo dialog carries the diag
 assert.ok(dialog.includes('diagnosis: diagnosis?.trim() || null'), 'dialog saves the label');
 
 const page = read('app/(dashboard)/diagnoses/page.tsx');
-for (const needle of ['groupByDiagnosis', 'patientInitials', 'PhotoDetailDialog', 'diagnosesTabSelection', 'diagnosesRevealIdentity']) {
+for (const needle of ['groupByDiagnosis', 'patientInitials', 'PhotoDetailDialog', 'PhotoCompareDialog', 'comparePredecessor', 'sortPhotos', 'diagnosesTabSelection', 'diagnosesView', 'diagnosesSort']) {
   assert.ok(page.includes(needle), `Diagnoses page wires ${needle}`);
 }
 
@@ -152,12 +175,15 @@ assert.ok(escapeBack.includes("path === '/diagnoses'"), 'Escape-back maps /diagn
 const clinicianType = read('types/clinician.ts');
 const authService = read('lib/services/auth-service.ts');
 assert.ok(
-  clinicianType.includes('diagnosesRevealIdentity') && clinicianType.includes('diagnosesTabSelection'),
+  clinicianType.includes('diagnosesView') &&
+    clinicianType.includes('diagnosesTabSelection') &&
+    clinicianType.includes('diagnosesSort'),
   'diagnoses preferences typed on the clinician',
 );
 assert.ok(
-  authService.includes('diagnosesRevealIdentity: parsed.diagnosesRevealIdentity === true') &&
-    authService.includes('diagnosesTabSelection: Array.isArray(parsed.diagnosesTabSelection)'),
+  authService.includes("diagnosesView: parsed.diagnosesView === 'carousel' ? 'carousel' : 'grid'") &&
+    authService.includes('diagnosesTabSelection: Array.isArray(parsed.diagnosesTabSelection)') &&
+    authService.includes('diagnosesSort: isPhotoSort(parsed.diagnosesSort) ? parsed.diagnosesSort : DEFAULT_PHOTO_SORT'),
   'diagnoses preferences defaulted + sanitised',
 );
 

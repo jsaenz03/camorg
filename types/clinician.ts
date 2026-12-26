@@ -54,8 +54,11 @@ export interface Clinician {
     photosGroupByMonth: boolean;
     /** Gallery order (bento + carousel rows): the toolbar's Sort control. */
     photosSort: PhotoSort;
-    /** Diagnoses tab: reveal full patient names instead of initials. */
-    diagnosesRevealIdentity: boolean;
+    /** Diagnoses tab layout: grouped tile grid or the big-thumbnail carousel. */
+    diagnosesView: 'grid' | 'carousel';
+    /** Diagnoses carousel: gallery order — the same Sort control as the
+     *  photos pages (photo-sort governs browsing only). */
+    diagnosesSort: PhotoSort;
     /** Diagnoses tab: which recorded diagnosis labels to include;
      *  null = all of them (never narrowed). Entries whose label was retyped
      *  match nothing and are simply ignored. */

@@ -5,15 +5,27 @@
  *
  * Cross-patient review of labelled photos: every photo tagged with a
  * diagnosis (photo details → Diagnosis) groups under its label so
- * same-diagnosis lesions can be compared side by side. Patient identity
- * shows as initials until revealed (per-clinician toggle), and the
- * include-picker decides which diagnoses the page shows, so a broad
- * library doesn't flood the screen. The labels are the clinician's own
- * records — nothing here suggests one.
+ * same-diagnosis lesions can be compared side by side. Tile captions show
+ * initials only — whose photo it is, not who it is; the photo detail dialog
+ * carries the identity (with its own redact toggle) for the times the
+ * clinician actually opens one. The include-picker decides which diagnoses
+ * the page shows, so a broad library doesn't flood the screen. The labels
+ * are the clinician's own records — nothing here suggests one. Layout is a
+ * per-clinician preference: the grouped tile grid (a click opens the photo)
+ * or the big-thumbnail carousel (same rows as the photos pages, with their
+ * Sort control; a click compares the photo with its predecessor within its
+ * group).
  */
 
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, Images, ListFilter, Tags } from 'lucide-react';
+import {
+  ArrowDownUp,
+  GalleryHorizontal,
+  Images,
+  LayoutGrid,
+  ListFilter,
+  Tags,
+} from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 
@@ -22,16 +34,33 @@ import { useAuth } from '@/lib/auth/auth-context';
 import { authService } from '@/lib/services/auth-service';
 import { groupByDiagnosis, DIAGNOSIS_GROUP_CAP } from '@/lib/utils/diagnosis-groups';
 import { patientInitials } from '@/lib/utils/patient-initials';
+import {
+  DEFAULT_PHOTO_SORT,
+  PHOTO_SORT_OPTIONS,
+  sortPhotos,
+  type PhotoSort,
+} from '@/lib/photo/photo-sort';
+import { comparePredecessor } from '@/lib/photo-compare';
 import type { PhotoRecord } from '@/types/photo';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState } from '@/components/empty-state';
 import { PhotoCard } from '@/components/photo/photo-card';
+import { PhotoCarouselView } from '@/components/photo/photo-carousel-view';
 import { PhotoDetailDialog } from '@/components/photo/photo-detail-dialog';
+import { PhotoCompareDialog } from '@/components/photo/photo-compare-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 /** One checkbox row of the include-picker (label + name + photo count). */
 function IncludeRow({
@@ -70,7 +99,8 @@ export default function DiagnosesPage() {
   const { clinician, refresh: refreshClinician } = useAuth();
   // Controls read the persisted values, so a failed save leaves the toggle
   // where it was (same rule as the patients grid/table switch).
-  const reveal = clinician?.preferences.diagnosesRevealIdentity ?? false;
+  const view = clinician?.preferences.diagnosesView ?? 'grid';
+  const sort = clinician?.preferences.diagnosesSort ?? DEFAULT_PHOTO_SORT;
   const selection = clinician?.preferences.diagnosesTabSelection ?? null;
 
   // One big page (local SQLite) — grouping needs the whole labelled set,
@@ -83,6 +113,11 @@ export default function DiagnosesPage() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [activePhoto, setActivePhoto] = useState<PhotoRecord | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Carousel compare (the photos pages' click behaviour): the pool is the
+  // clicked photo's diagnosis group, seeded on it and its predecessor.
+  const [comparePhotos, setComparePhotos] = useState<PhotoRecord[]>([]);
+  const [compareFocusId, setCompareFocusId] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const groups = useMemo(() => groupByDiagnosis(photos), [photos]);
   const selectionSet = useMemo(
@@ -99,7 +134,8 @@ export default function DiagnosesPage() {
   const labelledCount = groups.reduce((sum, g) => sum + g.photos.length, 0);
 
   function savePrefs(patch: {
-    diagnosesRevealIdentity?: boolean;
+    diagnosesView?: 'grid' | 'carousel';
+    diagnosesSort?: PhotoSort;
     diagnosesTabSelection?: string[] | null;
   }) {
     authService
@@ -131,11 +167,28 @@ export default function DiagnosesPage() {
     setDialogOpen(true);
   }
 
+  /** Carousel thumb click — the photos pages' compare behaviour, resolved
+      within the diagnosis group's pool (cross-patient) instead of one
+      patient's timeline: the previous capture in its lesion series when
+      linked, otherwise the capture taken immediately before it. The
+      earliest capture in the group has nothing to stand beside it yet. */
+  function handleComparePhoto(photo: PhotoRecord, groupPhotos: PhotoRecord[]) {
+    if (!comparePredecessor(photo, groupPhotos)) {
+      toast.info(
+        'This is the earliest photo in this diagnosis group — nothing to compare it against yet.',
+      );
+      return;
+    }
+    setComparePhotos(groupPhotos);
+    setCompareFocusId(photo.id);
+    setCompareOpen(true);
+  }
+
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8 md:px-6 md:py-10">
       <PageHeader
         title="Diagnoses"
-        description="Photos you've labelled with the same diagnosis, grouped for side-by-side review across patients. Names show as initials until you reveal them."
+        description="Photos you've labelled with the same diagnosis, grouped for side-by-side review across patients. Tiles show patient initials; opening a photo reveals the record."
         actions={
           <div className="flex gap-2">
             <Popover modal>
@@ -184,10 +237,41 @@ export default function DiagnosesPage() {
                 </div>
               </PopoverContent>
             </Popover>
-            <Button variant="outline" onClick={() => savePrefs({ diagnosesRevealIdentity: !reveal })}>
-              {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              {reveal ? 'Hide names' : 'Show names'}
-            </Button>
+            {/* Sort is an order, not a filter — the photos pages' control,
+                shown with the carousel it orders; persisted as the
+                diagnosesSort preference, so it reads the persisted value. */}
+            {view === 'carousel' && (
+              <Select
+                value={sort}
+                onValueChange={(v) => savePrefs({ diagnosesSort: v as PhotoSort })}
+              >
+                <SelectTrigger className="w-[190px]" aria-label="Sort photos">
+                  <ArrowDownUp className="size-4 text-muted-foreground" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PHOTO_SORT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {/* Layout, not a filter — same Tabs pattern as the photos pages'
+                view toggle; persisted as the diagnosesView preference. */}
+            <Tabs value={view} onValueChange={(v) => savePrefs({ diagnosesView: v as 'grid' | 'carousel' })}>
+              <TabsList>
+                <TabsTrigger value="grid" aria-label="Grid view">
+                  <LayoutGrid className="size-4" />
+                  Grid
+                </TabsTrigger>
+                <TabsTrigger value="carousel" aria-label="Carousel view">
+                  <GalleryHorizontal className="size-4" />
+                  Carousel
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
         }
       />
@@ -270,18 +354,31 @@ export default function DiagnosesPage() {
                       </Button>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                    {shown.map((photo) => (
-                      <PhotoCard
-                        key={photo.id}
-                        photo={photo}
-                        onClick={() => handlePhotoClick(photo)}
-                        identityLabel={
-                          reveal ? photo.patientName : patientInitials(photo.patientName)
-                        }
-                      />
-                    ))}
-                  </div>
+                  {view === 'carousel' ? (
+                    // One big-thumbnail row per diagnosis group — the photos
+                    // pages' carousel (same scrub/scroll affordances and the
+                    // same Sort control, ordering the rows); a click compares
+                    // the photo with its predecessor within the group, exactly
+                    // as the photos pages' carousel does — the pair stays
+                    // capture-adjacent even when the Sort control displays a
+                    // different order.
+                    <PhotoCarouselView
+                      photos={sortPhotos(shown, sort)}
+                      onPhotoClick={(photo) => handleComparePhoto(photo, group.photos)}
+                      groupByMonth={false}
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                      {shown.map((photo) => (
+                        <PhotoCard
+                          key={photo.id}
+                          photo={photo}
+                          onClick={() => handlePhotoClick(photo)}
+                          identityLabel={patientInitials(photo.patientName)}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -302,6 +399,13 @@ export default function DiagnosesPage() {
         onOpenChange={setDialogOpen}
         onChanged={refresh}
         onOpenPhoto={handlePhotoClick}
+      />
+
+      <PhotoCompareDialog
+        photos={comparePhotos}
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        focusPhotoId={compareFocusId}
       />
     </div>
   );

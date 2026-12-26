@@ -86,7 +86,9 @@ export class DiagnosisPresetService {
    *  the existing row comes back instead of an error. */
   async addPreset(clinicianId: string, name: string): Promise<DiagnosisPreset> {
     await ensureWritable();
-    const validated = diagnosisPresetCreateSchema.parse(name);
+    // The schema is an object ({ name }) — hand it one, or zod rejects the
+    // bare string before the SQL ever runs.
+    const validated = diagnosisPresetCreateSchema.parse({ name });
     const db = await getDB();
     const nowMs = Date.now();
     try {
@@ -125,6 +127,16 @@ export class DiagnosisPresetService {
     if (result.rowsAffected === 0) {
       throw new NotFoundError(`Diagnosis preset not found: ${id}`);
     }
+  }
+
+  /** Re-insert the starter set (Settings → Templates → Diagnosis templates).
+   *  Idempotent: the deterministic starter ids mean removed starters come
+   *  back and untouched ones keep their rows; custom presets are never
+   *  touched. */
+  async restoreStarters(clinicianId: string): Promise<void> {
+    await ensureWritable();
+    const db = await getDB();
+    await this.insertStarters(db, clinicianId);
   }
 }
 
